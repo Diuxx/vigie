@@ -25,6 +25,7 @@ h1 { font-size: 24px; margin: 0; }
 h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
 p { margin: 0; }
 a { color: var(--accent); }
+#info { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); font-size: 14px; }
 button { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 button:hover { border-color: var(--accent); }
@@ -224,12 +225,26 @@ $('key-test').onclick = () => keyAction(async () => {
   keyResult(r.message, !r.ok);
 });
 
+const duration = (s) => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+let countdown = null;
+function showCountdown() {
+  if (!countdown || moved) return;
+  const { active, end } = countdown;
+  const left = end === null ? 0 : Math.ceil((end - Date.now()) / 1000);
+  $('info').textContent = !active ? 'Aucune vérification automatique en cours'
+    : left > 0 ? `Prochaine vérification dans ${duration(left)}`
+    : 'Vérification en cours…';
+}
+setInterval(showCountdown, 1000);
+
 let drawn = '';
 async function refresh() {
   const out = await api('GET');
   if (moved) return;
   projects = out.projects;
-  $('info').textContent = `Vérification toutes les ${out.interval} s`;
+  // Durée restante plutôt qu'une heure : l'horloge du serveur peut différer.
+  countdown = { active: projects.some((p) => p.enabled), end: out.nextCheckIn === null ? null : Date.now() + out.nextCheckIn };
+  showCountdown();
   const key = JSON.stringify(projects.map(({ checkedAt, ...p }) => p));
   if (key !== drawn) { // évite de perdre le focus à chaque actualisation
     drawn = key;
@@ -295,7 +310,7 @@ $('logs').onclose = () => { viewing = null; };
 async function tick() {
   if (moved) return;
   try { await refresh(); if ($('error').dataset.net) { $('error').textContent = ''; delete $('error').dataset.net; } }
-  catch { $('error').textContent = 'Vigie ne répond plus.'; $('error').dataset.net = '1'; }
+  catch { countdown = null; $('info').textContent = ''; $('error').textContent = 'Vigie ne répond plus.'; $('error').dataset.net = '1'; }
   setTimeout(tick, 2000);
 }
 tick();

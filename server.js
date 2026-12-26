@@ -36,7 +36,7 @@ async function api(req, parts) {
   const [, , id, action, deployId] = parts;
   const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
   switch (route) {
-    case 'GET ': return { interval: settings.values.interval, projects: deployer.projects.map(view) };
+    case 'GET ': return { nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), projects: deployer.projects.map(view) };
     case 'POST ': {
       const p = deployer.add(await body(req));
       deployer.check(p.id);
@@ -114,11 +114,14 @@ function listen(port) {
 }
 
 let timer;
+let nextCheckAt = null; // null pendant une vérification
 function schedule() {
   clearTimeout(timer);
+  nextCheckAt = Date.now() + settings.values.interval * 1000;
   timer = setTimeout(loop, settings.values.interval * 1000);
 }
 async function loop() {
+  nextCheckAt = null;
   await deployer.checkAll().catch((e) => console.error(e));
   schedule();
 }

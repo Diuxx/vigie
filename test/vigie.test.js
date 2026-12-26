@@ -150,6 +150,8 @@ test('réglages : port changé à chaud, valeurs refusées, conservation au red�
     assert.equal((await req(4497, 'PUT', '', { port: 4498, interval: 120, branch: 'main' })).port, 4498);
     await new Promise((r) => setTimeout(r, 800));
     await assert.rejects(fetch('http://localhost:4497/'));
+    const { nextCheckIn } = await (await fetch('http://localhost:4498/api/projects')).json();
+    assert.ok(nextCheckIn > 110_000 && nextCheckIn <= 120_000, `compte à rebours recalé : ${nextCheckIn}`);
 
     const k = await req(4498, 'POST', '/key');
     assert.match(k.publicKey, /^ssh-ed25519 /);
