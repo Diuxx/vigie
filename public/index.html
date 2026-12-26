@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigie</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f4f5f2, #111512);
+  --surface: light-dark(#fff, #1a201c);
+  --text: light-dark(#18211b, #e8ede9);
+  --muted: light-dark(#5a665e, #9caaa0);
+  --line: light-dark(#dce1dc, #2e3731);
+  --accent: light-dark(#1f4d3a, #8fcbae);
+  --on-accent: light-dark(#fff, #10241a);
+  --bad: light-dark(#a32a22, #f0988f);
+  --wait: light-dark(#855300, #e5b567);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 820px; margin: 0 auto; padding: 24px 16px 64px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+p { margin: 0; }
+a { color: var(--accent); }
+.muted { color: var(--muted); font-size: 14px; }
+button { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { color: var(--bad); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-bottom: 16px; display: grid; gap: 12px; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.status { font-weight: 600; font-size: 14px; white-space: nowrap; color: var(--muted); }
+.status.ok { color: var(--accent); } .status.bad { color: var(--bad); } .status.wait { color: var(--wait); }
+.error { color: var(--bad); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+code, pre { font-family: ui-monospace, monospace; font-size: 13px; }
+code { overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--line); border-radius: 16px; padding: 20px; background: var(--surface); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+form { display: grid; gap: 14px; margin-top: 16px; }
+label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+label small { font-weight: 400; color: var(--muted); }
+input, textarea, select { font: inherit; font-weight: 400; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: inherit; }
+textarea { font-family: ui-monospace, monospace; font-size: 14px; resize: vertical; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.github { display: grid; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+pre.key { height: auto; margin: 0; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Vigie</h1><p class="muted" id="info">Chargement…</p></div>
+    <div class="actions"><button id="open-settings">Réglages</button><button class="primary" id="new">Ajouter un projet</button></div>
+  </header>
+  <p class="error" id="error" role="alert"></p>
+  <div id="list"></div>
+</main>
+
+<dialog id="edit" aria-labelledby="edit-title">
+  <h2 id="edit-title"></h2>
+  <form id="form">
+    <label>Nom <input name="name" required placeholder="Budget"></label>
+    <label>Dépôt <input name="repo" required placeholder="git@github.com:moi/budget.git" autocapitalize="off" spellcheck="false"></label>
+    <label>Branche <input name="branch" required autocapitalize="off" spellcheck="false"></label>
+    <label>Répertoire sur le serveur <input name="dir" required placeholder="/srv/budget" autocapitalize="off" spellcheck="false">
+      <small>Cloné s'il est vide, mis à jour s'il contient déjà ce dépôt.</small></label>
+    <label>Commande <textarea name="command" required rows="3" placeholder="docker compose up -d --build" autocapitalize="off" spellcheck="false"></textarea>
+      <small>Lancée dans le répertoire. Elle doit se terminer d'elle-même.</small></label>
+    <label>Durée maximale (minutes) <input name="timeoutMin" type="number" min="1" max="720" required></label>
+    <p class="error" id="form-error" role="alert"></p>
+    <div class="actions">
+      <button class="primary">Enregistrer</button>
+      <button type="button" data-close>Annuler</button>
+      <button type="button" class="danger" id="remove">Retirer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">Réglages</h2>
+  <form id="settings-form">
+    <label>Vérifier GitHub toutes les (secondes) <input name="interval" type="number" min="10" max="86400" required></label>
+    <label>Branche proposée par défaut <input name="branch" required autocapitalize="off" spellcheck="false"></label>
+    <label>Durée maximale proposée par défaut (minutes) <input name="timeoutMin" type="number" min="1" max="720" required></label>
+    <label>Déploiements gardés par projet <input name="historySize" type="number" min="1" max="200" required>
+      <small>Les journaux plus anciens sont supprimés au déploiement suivant.</small></label>
+    <label>Port de l'interface <input name="port" type="number" min="1024" max="65535" required>
+      <small>Si tu passes par un tunnel SSH, il faudra le rouvrir sur le nouveau port.</small></label>
+    <p class="error" id="settings-error" role="alert"></p>
+    <div class="actions"><button class="primary">Enregistrer</button><button type="button" id="settings-close">Fermer</button></div>
+  </form>
+  <section class="github">
+    <h2>Accès à GitHub</h2>
+    <p class="muted" id="key-help"></p>
+    <pre id="key" class="key" tabindex="0"></pre>
+    <div class="actions">
+      <button type="button" id="key-test">Tester la connexion</button>
+      <button type="button" id="key-create">Créer une clé</button>
+      <button type="button" id="key-copy">Copier la clé</button>
+      <button type="button" class="danger" id="key-remove">Supprimer la clé</button>
+    </div>
+    <p id="key-result" class="muted" role="status"></p>
+  </section>
+</dialog>
+
+<dialog id="logs" aria-labelledby="logs-title">
+  <h2 id="logs-title"></h2>
+  <form method="dialog">
+    <label>Déploiement <select id="which"></select></label>
+    <pre id="log" tabindex="0"></pre>
+    <div class="actions"><button>Fermer</button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let projects = [], editing = null, viewing = null, settings = {}, moved = false;
+
+const api = (method, url = '', data) => call(method, '/api/projects' + url, data);
+async function call(method, url, data) {
+  const res = await fetch(url, {
+    method,
+    headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
+  });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error);
+  return out;
+}
+
+function el(tag, props = {}, ...children) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children);
+  return n;
+}
+const short = (sha) => sha ? sha.slice(0, 7) : 'aucune';
+const date = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const LABEL = { running: 'En cours', success: 'Réussi', failed: 'Échec', interrupted: 'Interrompu' };
+
+function status(p) {
+  if (p.history[0]?.status === 'running') return ['Déploiement en cours', 'wait'];
+  if (p.busy) return ['En attente', 'wait'];
+  if (p.checkError) return ['Dépôt inaccessible', 'bad'];
+  if (p.remoteSha && p.remoteSha !== p.deployedSha && p.remoteSha === p.attemptedSha) return ['Échec du déploiement', 'bad'];
+  if (!p.enabled) return ['En pause', ''];
+  if (p.deployedSha && p.deployedSha === p.remoteSha) return ['À jour', 'ok'];
+  return ['Vérification…', 'wait'];
+}
+
+function card(p) {
+  const [text, cls] = status(p);
+  const act = (label, fn, props = {}) => el('button', { textContent: label, disabled: p.busy, ...props, onclick: () => attempt(fn) });
+  const last = p.history[0];
+  const c = el('section', { className: 'card' },
+    el('div', { className: 'top' }, el('h2', { textContent: p.name }), el('span', { className: 'status ' + cls, textContent: text })),
+    el('p', { className: 'muted' }, `Branche ${p.branch}, version en place : `, el('code', { textContent: short(p.deployedSha) }),
+      p.remoteSha && p.remoteSha !== p.deployedSha ? ', sur GitHub : ' : '',
+      p.remoteSha && p.remoteSha !== p.deployedSha ? el('code', { textContent: short(p.remoteSha) }) : ''),
+    el('p', { className: 'muted' }, el('code', { textContent: `${p.dir} $ ${p.command}` })));
+  if (last) c.append(el('p', { className: 'muted', textContent: `Dernier déploiement : ${date(last.startedAt)}${last.message ? ` — ${last.message}` : ''}` }));
+  if (p.checkError) c.append(el('p', { className: 'error', textContent: p.checkError }));
+  c.append(el('div', { className: 'actions' },
+    act('Déployer', () => api('POST', `/${p.id}/deploy`), { className: 'primary' }),
+    act('Vérifier', () => api('POST', `/${p.id}/check`)),
+    act('Journal', () => openLogs(p.id), { disabled: !last }),
+    act(p.enabled ? 'Mettre en pause' : 'Reprendre', () => api('PUT', `/${p.id}`, { enabled: !p.enabled })),
+    act('Modifier', () => openEdit(p))));
+  return c;
+}
+
+function showKey() {
+  const k = settings.publicKey;
+  $('key').textContent = k ?? '';
+  $('key').hidden = $('key-copy').hidden = $('key-remove').hidden = !k;
+  $('key-create').hidden = !!k;
+  $('key-help').textContent = k
+    ? "Ajoute cette clé publique dans GitHub : Settings, SSH and GPG keys, New SSH key. Puis teste la connexion."
+    : "Vigie utilise la clé SSH de l'utilisateur du serveur. Si le test échoue, crée une clé réservée à Vigie.";
+}
+function keyResult(text, bad) { $('key-result').textContent = text; $('key-result').className = bad ? 'error' : 'muted'; }
+async function keyAction(fn) {
+  keyResult('');
+  try { await fn(); showKey(); } catch (e) { keyResult(e.message, true); }
+}
+$('open-settings').onclick = () => attempt(async () => {
+  settings = await call('GET', '/api/settings');
+  for (const k of ['interval', 'branch', 'timeoutMin', 'historySize', 'port']) $('settings-form').elements[k].value = settings[k];
+  $('settings-error').textContent = '';
+  keyResult('');
+  showKey();
+  $('settings').showModal();
+});
+$('settings-close').onclick = () => $('settings').close();
+$('settings-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const before = settings.port;
+  try {
+    settings = await call('PUT', '/api/settings', Object.fromEntries(new FormData(e.target)));
+    $('settings').close();
+    if (settings.port === before) return attempt(() => {});
+    moved = true;
+    const url = `http://localhost:${settings.port}`;
+    $('list').replaceChildren(el('section', { className: 'card' },
+      el('h2', { textContent: `Vigie est passée sur le port ${settings.port}` }),
+      el('p', { textContent: 'Avec un tunnel SSH, ferme-le puis rouvre-le ainsi :' }),
+      el('code', { textContent: `ssh -L ${settings.port}:localhost:${settings.port} utilisateur@serveur` }),
+      el('a', { href: url, textContent: `Ouvrir ${url}` })));
+  } catch (err) { $('settings-error').textContent = err.message; }
+};
+$('key-create').onclick = () => keyAction(async () => { settings = await call('POST', '/api/settings/key'); });
+$('key-remove').onclick = () => confirm("Supprimer la clé de Vigie ? Elle reprendra la clé SSH de l'utilisateur du serveur. Pense à retirer aussi la clé dans GitHub.")
+  && keyAction(async () => { settings = await call('DELETE', '/api/settings/key'); });
+$('key-copy').onclick = () => keyAction(async () => { await navigator.clipboard.writeText(settings.publicKey); keyResult('Clé copiée.'); });
+$('key-test').onclick = () => keyAction(async () => {
+  keyResult('Test en cours…');
+  const r = await call('POST', '/api/settings/test');
+  keyResult(r.message, !r.ok);
+});
+
+let drawn = '';
+async function refresh() {
+  const out = await api('GET');
+  if (moved) return;
+  projects = out.projects;
+  $('info').textContent = `Vérification toutes les ${out.interval} s`;
+  const key = JSON.stringify(projects.map(({ checkedAt, ...p }) => p));
+  if (key !== drawn) { // évite de perdre le focus à chaque actualisation
+    drawn = key;
+    $('list').replaceChildren(...(projects.length ? projects.map(card)
+      : [el('p', { className: 'muted', textContent: 'Aucun projet surveillé. Ajoute le premier : il sera cloné et déployé tout de suite.' })]));
+  }
+  if (viewing) await showLog();
+}
+async function attempt(fn) {
+  $('error').textContent = '';
+  try { await fn(); await refresh(); } catch (e) { $('error').textContent = e.message; }
+}
+
+function openEdit(p) {
+  editing = p ?? null;
+  $('edit-title').textContent = p ? `Modifier ${p.name}` : 'Ajouter un projet';
+  $('form-error').textContent = '';
+  $('remove').hidden = !p;
+  const f = $('form').elements, v = p ?? settings;
+  for (const k of ['name', 'repo', 'branch', 'dir', 'command', 'timeoutMin']) f[k].value = v[k] ?? '';
+  $('edit').showModal();
+}
+$('new').onclick = () => attempt(async () => { settings = await call('GET', '/api/settings'); openEdit(); });
+document.querySelector('[data-close]').onclick = () => $('edit').close();
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  try {
+    await (editing ? api('PUT', `/${editing.id}`, data) : api('POST', '', data));
+    $('edit').close();
+    attempt(() => {});
+  } catch (err) { $('form-error').textContent = err.message; }
+};
+$('remove').onclick = async () => {
+  if (!confirm(`Ne plus surveiller ${editing.name} ? Le répertoire ${editing.dir} reste en place.`)) return;
+  try { await api('DELETE', `/${editing.id}`); $('edit').close(); attempt(() => {}); }
+  catch (err) { $('form-error').textContent = err.message; }
+};
+
+async function openLogs(id) {
+  viewing = id;
+  $('which').replaceChildren();
+  $('log').textContent = '';
+  $('logs').showModal();
+}
+async function showLog() {
+  const p = projects.find((x) => x.id === viewing);
+  if (!p) return;
+  const sel = $('which'), latest = sel.selectedIndex <= 0, keep = sel.value;
+  sel.replaceChildren(...p.history.map((h) => el('option', { value: h.id, textContent: `${date(h.startedAt)}, ${short(h.sha)}, ${LABEL[h.status]}` })));
+  sel.value = latest || !p.history.some((h) => h.id === keep) ? p.history[0]?.id : keep;
+  $('logs-title').textContent = `Journal de ${p.name}`;
+  const { log } = await api('GET', `/${p.id}/logs/${sel.value}`);
+  const box = $('log');
+  if (box.textContent === log) return;
+  const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.textContent = log;
+  if (bottom) box.scrollTop = box.scrollHeight;
+}
+$('which').onchange = () => attempt(() => {});
+$('logs').onclose = () => { viewing = null; };
+
+async function tick() {
+  if (moved) return;
+  try { await refresh(); if ($('error').dataset.net) { $('error').textContent = ''; delete $('error').dataset.net; } }
+  catch { $('error').textContent = 'Vigie ne répond plus.'; $('error').dataset.net = '1'; }
+  setTimeout(tick, 2000);
+}
+tick();
+</script>
+</body>
+</html>

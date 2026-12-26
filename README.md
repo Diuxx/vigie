@@ -1,0 +1,68 @@
+# Vigie
+
+Surveille des dépôts Git. Quand la branche suivie (`develop` par défaut) bouge, Vigie met à jour le répertoire du projet et y lance ta commande.
+
+Node 20 ou plus, Git et Bash. Aucune dépendance npm.
+
+## Installer sur le serveur
+
+Depuis ce dossier, avec ton utilisateur habituel (le script demande `sudo` quand il le faut) :
+
+```bash
+bash install.sh
+```
+
+Vigie est copiée dans `/opt/vigie` et démarre avec le serveur. Les déploiements s'exécutent avec les droits de l'utilisateur qui a lancé le script. S'il doit lancer Docker, il doit être dans le groupe `docker`.
+
+Journal du service : `journalctl -u vigie -f`
+
+## Mettre à jour
+
+Relance `bash install.sh` depuis la nouvelle version. Projets, réglages, journaux et clé SSH sont conservés.
+
+Relance aussi le script si tu changes de version de Node avec nvm : le service garde le chemin de celle utilisée à l'installation.
+
+## Désinstaller
+
+```bash
+bash /opt/vigie/uninstall.sh           # garde les projets, les réglages et les journaux
+bash /opt/vigie/uninstall.sh --purge   # les supprime aussi
+```
+
+Les répertoires de tes projets et leurs conteneurs ne sont jamais touchés.
+
+## Ouvrir l'interface
+
+Vigie n'écoute que sur `127.0.0.1`, car son interface permet d'exécuter des commandes sur le serveur. Passe par un tunnel SSH, puis ouvre http://localhost:4400 :
+
+```bash
+ssh -L 4400:localhost:4400 utilisateur@serveur
+```
+
+Ne la publie pas derrière un reverse proxy sans authentification.
+
+## Donner l'accès à GitHub
+
+Dans « Réglages », « Tester la connexion » vérifie la clé SSH de l'utilisateur du serveur. Si elle ne marche pas, « Créer une clé » en crée une réservée à Vigie, à coller dans GitHub (Settings, SSH and GPG keys).
+
+Cette clé donne accès **en lecture et en écriture** à tous les dépôts de ton compte. Elle est stockée sans phrase secrète dans `data/ssh`, lisible par ton seul utilisateur.
+
+## Ce qu'il faut savoir
+
+- **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.
+- **Un échec n'est pas relancé en boucle.** Vigie attend le commit suivant, ou un clic sur « Déployer ».
+- **Aucun retour arrière automatique.** Après un échec, le code du répertoire est déjà celui du nouveau commit.
+- **Les fichiers non suivis (`.env`, données) sont conservés.** Si un fichier suivi a été modifié sur le serveur, ou après un push forcé, Vigie s'arrête sans rien écraser.
+- **Un déploiement à la fois**, les autres attendent.
+- **Ne fais pas déployer Vigie par elle-même** : son redémarrage couperait le déploiement.
+- Tout push sur la branche suivie s'exécute sur le serveur, avec les droits de l'utilisateur du service.
+
+## Réglages
+
+Tout se règle dans l'application : port, intervalle, branche et durée par défaut, historique, clé SSH. Si le port choisi empêche Vigie de redémarrer, change-le depuis le serveur :
+
+```bash
+PORT=4500 bash /opt/vigie/install.sh
+```
+
+La commande de déploiement reçoit `DEPLOY_SHA` et `DEPLOY_BRANCH`. Tests : `npm test`.

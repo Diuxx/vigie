@@ -1,0 +1,127 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Deployer } from './deployer.js';
+import { Settings } from './settings.js';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = process.env.DATA_DIR ?? path.join(root, 'data');
+const settings = new Settings(dataDir);
+const deployer = new Deployer(dataDir, settings);
+const page = fs.readFileSync(path.join(root, 'public/index.html'));
+
+// Cette interface exécute des commandes sur le serveur : elle n'écoute que sur
+// 127.0.0.1, et refuse les requêtes qu'un autre site ferait envoyer au navigateur.
+function trusted(req) {
+  const host = req.headers.host ?? '';
+  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return false;
+  if (req.method === 'GET') return true;
+  return req.headers.origin === `http://${host}` && req.headers['content-type'] === 'application/json';
+}
+
+async function body(req) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 100_000) throw Object.assign(new Error('Requête trop longue.'), { status: 413 });
+  }
+  try { return JSON.parse(raw || '{}') ?? {}; }
+  catch { throw Object.assign(new Error('JSON invalide.'), { status: 400 }); }
+}
+
+const view = (p) => ({ ...p, busy: deployer.pending.has(p.id) });
+
+async function api(req, parts) {
+  const [, , id, action, deployId] = parts;
+  const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
+  switch (route) {
+    case 'GET ': return { interval: settings.values.interval, projects: deployer.projects.map(view) };
+    case 'POST ': {
+      const p = deployer.add(await body(req));
+      deployer.check(p.id);
+      return view(p);
+    }
+    case 'PUT :id': {
+      const p = deployer.update(id, await body(req));
+      if (p.enabled) deployer.check(id);
+      return view(p);
+    }
+    case 'DELETE :id': deployer.remove(id); return {};
+    case 'POST :id/check': await deployer.check(id); return view(deployer.get(id));
+    case 'POST :id/deploy': deployer.deploy(id, 'manual'); return view(deployer.get(id));
+    case 'GET :id/logs': return { log: deployer.readLog(id, deployId) };
+    default: throw Object.assign(new Error('Route inconnue.'), { status: 404 });
+  }
+}
+
+async function settingsApi(req, action) {
+  switch (`${req.method} ${action ?? ''}`) {
+    case 'GET ': return settings.view();
+    case 'PUT ': {
+      const next = settings.check(await body(req));
+      const { port, interval } = settings.values;
+      // Le nouveau port est ouvert avant de fermer l'ancien : s'il est pris, rien ne change.
+      if (next.port !== port) {
+        const old = server;
+        server = await listen(next.port);
+        setTimeout(() => { old.close(); old.closeAllConnections(); }, 500);
+      }
+      settings.save(next);
+      if (next.interval !== interval) schedule();
+      return settings.view();
+    }
+    case 'POST key': await settings.createKey(); return settings.view();
+    case 'DELETE key': settings.removeKey(); return settings.view();
+    case 'POST test': return settings.testGithub();
+    default: throw Object.assign(new Error('Route inconnue.'), { status: 404 });
+  }
+}
+
+async function handle(req, res) {
+  const json = (status, data) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(data));
+  };
+  try {
+    if (!trusted(req)) return json(403, { error: 'Requête refusée.' });
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const parts = pathname.split('/').filter(Boolean);
+    if (parts[0] === 'api' && parts[1] === 'projects') return json(200, await api(req, parts));
+    if (parts[0] === 'api' && parts[1] === 'settings') return json(200, await settingsApi(req, parts[2]));
+    if (req.method !== 'GET' || pathname !== '/') return json(404, { error: 'Page introuvable.' });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    });
+    res.end(page);
+  } catch (e) {
+    if (!e.status) console.error(e);
+    json(e.status ?? 500, { error: e.status ? e.message : 'Erreur interne, voir les journaux du service.' });
+  }
+}
+
+function listen(port) {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer(handle);
+    s.once('error', (e) => reject(e.code === 'EADDRINUSE'
+      ? Object.assign(new Error(`Le port ${port} est déjà utilisé.`), { status: 409 }) : e));
+    s.listen(port, '127.0.0.1', () => {
+      console.log(`Vigie : http://localhost:${port}`);
+      resolve(s);
+    });
+  });
+}
+
+let timer;
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(loop, settings.values.interval * 1000);
+}
+async function loop() {
+  await deployer.checkAll().catch((e) => console.error(e));
+  schedule();
+}
+
+let server = await listen(settings.values.port);
+loop();

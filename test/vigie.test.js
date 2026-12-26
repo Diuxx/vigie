@@ -1,0 +1,173 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-'));
+const work = path.join(tmp, 'work'), bare = path.join(tmp, 'app.git'), repo = `file://${bare}`;
+const PORT = 4499, base = `http://localhost:${PORT}`;
+const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+const push = (txt) => {
+  fs.writeFileSync(path.join(work, 'v.txt'), txt);
+  git(work, 'add', '.'); git(work, 'commit', '-m', txt); git(work, 'push', '-f', 'origin', 'develop');
+  return git(work, 'rev-parse', 'HEAD');
+};
+let srv;
+const start = () => new Promise((ok) => {
+  srv = spawn('node', ['server.js'], { env: { ...process.env, PORT, INTERVAL: '1', DATA_DIR: path.join(tmp, 'data') } });
+  srv.stderr.pipe(process.stderr);
+  srv.stdout.on('data', (d) => String(d).includes('http://') && ok());
+});
+const stop = () => new Promise((ok) => { srv.on('exit', ok); srv.kill(); });
+const api = async (method, url = '', data) => {
+  const r = await fetch(`${base}/api/projects${url}`, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', origin: base }, body: method === 'GET' ? undefined : JSON.stringify(data ?? {}) });
+  return { code: r.status, ...(await r.json()) };
+};
+const get = async (id) => (await api('GET')).projects.find((p) => p.id === id);
+const until = async (id, fn) => {
+  for (let i = 0; i < 100; i++) { const p = await get(id); if (!p.busy && fn(p)) return p; await new Promise((r) => setTimeout(r, 100)); }
+  assert.fail('délai dépassé : ' + JSON.stringify(await get(id)));
+};
+const add = (name, command = 'true', extra = {}) => api('POST', '', { name, repo, dir: path.join(tmp, name), command, ...extra });
+
+before(async () => {
+  git(tmp, 'init', '--bare', '-b', 'develop', bare);
+  git(tmp, 'init', '-b', 'develop', work);
+  git(work, 'remote', 'add', 'origin', repo);
+  push('v1');
+  await start();
+});
+after(async () => { await stop(); fs.rmSync(tmp, { recursive: true }); });
+
+test('clone, déploie, puis redéploie à chaque nouveau commit en gardant .env', async () => {
+  const { id } = await add('a', 'cat v.txt >> ../a.out; echo sha=$DEPLOY_SHA');
+  await until(id, (p) => p.deployedSha);
+  fs.writeFileSync(path.join(tmp, 'a/.env'), 'secret');
+  const sha = push('v2');
+  const p = await until(id, (x) => x.deployedSha === sha);
+  assert.equal(fs.readFileSync(path.join(tmp, 'a.out'), 'utf8'), 'v1v2');
+  assert.equal(fs.readFileSync(path.join(tmp, 'a/.env'), 'utf8'), 'secret');
+  assert.match((await api('GET', `/${id}/logs/${p.history[0].id}`)).log, new RegExp(`sha=${sha}`));
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal((await get(id)).history.length, 2, 'pas de déploiement sans nouveau commit');
+});
+
+test("un échec n'est pas relancé en boucle, même après redémarrage", async () => {
+  const { id } = await add('b', 'exit 3');
+  await until(id, (p) => p.history[0]?.status === 'failed');
+  await stop(); await start();
+  await new Promise((r) => setTimeout(r, 2500));
+  const p = await get(id);
+  assert.equal(p.history.length, 1);
+  assert.equal(p.deployedSha, null);
+  push('v3');
+  await until(id, (x) => x.history.length === 2);
+});
+
+test('un clone existant et à jour sert de version en place', async () => {
+  git(tmp, 'clone', '-b', 'develop', repo, path.join(tmp, 'c'));
+  const { id } = await add('c');
+  const p = await until(id, (x) => x.deployedSha);
+  assert.equal(p.history.length, 0);
+});
+
+test('refuse un dossier occupé, un fichier modifié et un push forcé, sans rien écraser', async () => {
+  fs.mkdirSync(path.join(tmp, 'd')); fs.writeFileSync(path.join(tmp, 'd/x'), 'à moi');
+  const d = await add('d');
+  await until(d.id, (p) => p.history[0]?.status === 'failed');
+  assert.deepEqual(fs.readdirSync(path.join(tmp, 'd')), ['x']);
+
+  const e = await add('e'), f = await add('f');
+  await until(e.id, (p) => p.deployedSha); await until(f.id, (p) => p.deployedSha);
+  fs.writeFileSync(path.join(tmp, 'e/v.txt'), 'local');
+  git(work, 'reset', '--hard', 'HEAD~1'); push('réécrit');
+  await until(e.id, (p) => p.history[0].status === 'failed');
+  const pf = await until(f.id, (p) => p.history[0].status === 'failed');
+  assert.equal(fs.readFileSync(path.join(tmp, 'e/v.txt'), 'utf8'), 'local');
+  assert.match((await api('GET', `/${f.id}/logs/${pf.history[0].id}`)).log, /divergé/);
+});
+
+test('en pause : rien ne part ; reprise : ça déploie', async () => {
+  const { id } = await add('g');
+  await until(id, (p) => p.deployedSha);
+  await api('PUT', `/${id}`, { enabled: false });
+  const sha = push('v5');
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal((await get(id)).history.length, 1);
+  await api('PUT', `/${id}`, { enabled: true });
+  await until(id, (p) => p.deployedSha === sha);
+});
+
+test('retirer un projet laisse le répertoire', async () => {
+  const { id } = await add('h');
+  await until(id, (p) => p.deployedSha);
+  assert.equal((await api('DELETE', `/${id}`)).code, 200);
+  assert.ok(fs.existsSync(path.join(tmp, 'h/v.txt')));
+});
+
+test('saisies invalides et requêtes étrangères refusées', async () => {
+  for (const bad of [{ repo: '--upload-pack=x' }, { repo: 'https://tok@github.com/a/b' }, { dir: 'relatif' }, { dir: '/' }, { branch: '-x' }, { command: '' }])
+    assert.equal((await add('z', 'true', bad)).code, 400, JSON.stringify(bad));
+  const evil = await fetch(`${base}/api/projects`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.test' }, body: '{}' });
+  assert.equal(evil.status, 403);
+  const code = await new Promise((ok) => http.get({ port: PORT, host: '127.0.0.1', path: '/api/projects', headers: { host: 'evil.test' } }, (r) => { r.resume(); ok(r.statusCode); }));
+  assert.equal(code, 403);
+});
+
+test('une commande qui ne se termine pas est arrêtée, enfants compris', async () => {
+  const { Deployer } = await import('../deployer.js');
+  const d = new Deployer(path.join(tmp, 'data2'), { values: { historySize: 20 } });
+  const p = d.add({ name: 'i', repo, dir: path.join(tmp, 'i'), command: 'sleep 98765 & wait' });
+  p.timeoutMin = 0.02;
+  await d.deploy(p.id, 'manual');
+  assert.equal(p.history[0].status, 'failed');
+  assert.match(d.readLog(p.id, p.history[0].id), /arrêtée après/);
+  assert.throws(() => execFileSync('pgrep', ['-fx', 'sleep 98765']));
+});
+
+test('réglages : port changé à chaud, valeurs refusées, conservation au redémarrage', async () => {
+  const { Settings } = await import('../settings.js');
+  const dir = path.join(tmp, 'data3');
+  const run = (extra = {}) => new Promise((ok) => {
+    const c = spawn('node', ['server.js'], { env: { ...process.env, PORT: '4497', DATA_DIR: dir, ...extra } });
+    c.stderr.pipe(process.stderr);
+    c.stdout.on('data', (d) => String(d).includes('http://') && ok(c));
+  });
+  const req = async (port, method, url, data) => {
+    const b = `http://localhost:${port}`;
+    const r = await fetch(`${b}/api/settings${url}`, { method, headers: method === 'GET' ? {} : { 'content-type': 'application/json', origin: b }, body: data && JSON.stringify(data) });
+    return { code: r.status, ...(await r.json()) };
+  };
+  let c = await run();
+  try {
+    for (const bad of [{ interval: 5 }, { port: 80 }, { historySize: 1.5 }, { branch: '-x' }, { timeoutMin: 'x' }])
+      assert.equal((await req(4497, 'PUT', '', bad)).code, 400, JSON.stringify(bad));
+    assert.equal((await req(4497, 'PUT', '', { port: PORT, interval: 99 })).code, 409, 'port pris');
+    assert.equal((await req(4497, 'GET', '')).interval, 60, 'rien enregistré si le port est pris');
+    assert.equal((await req(4497, 'PUT', '', { port: 4498, interval: 120, branch: 'main' })).port, 4498);
+    await new Promise((r) => setTimeout(r, 800));
+    await assert.rejects(fetch('http://localhost:4497/'));
+
+    const k = await req(4498, 'POST', '/key');
+    assert.match(k.publicKey, /^ssh-ed25519 /);
+    assert.ok(!JSON.stringify(k).includes('PRIVATE'));
+    assert.equal(fs.statSync(path.join(dir, 'ssh/id_ed25519')).mode & 0o777, 0o600);
+    assert.equal((await req(4498, 'POST', '/key')).code, 409);
+
+    await new Promise((ok) => { c.on('exit', ok); c.kill(); });
+    c = await run();
+    const s = await req(4498, 'GET', '');
+    assert.deepEqual([s.port, s.interval, s.branch, s.publicKey], [4498, 120, 'main', k.publicKey]);
+    assert.equal((await req(4498, 'DELETE', '/key')).publicKey, null);
+  } finally { c.kill(); }
+
+  const before = process.env.GIT_SSH_COMMAND;
+  const st = new Settings(path.join(tmp, "l'autre"));
+  await st.createKey();
+  assert.match(execFileSync('sh', ['-c', process.env.GIT_SSH_COMMAND.replace(/^ssh/, 'printf "%s\\n"')], { encoding: 'utf8' }), /l'autre\/ssh\/id_ed25519\n/);
+  st.removeKey();
+  if (before === undefined) delete process.env.GIT_SSH_COMMAND; else process.env.GIT_SSH_COMMAND = before;
+});
