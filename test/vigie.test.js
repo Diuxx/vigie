@@ -173,3 +173,41 @@ test('réglages : port changé à chaud, valeurs refusées, conservation au red�
   st.removeKey();
   if (before === undefined) delete process.env.GIT_SSH_COMMAND; else process.env.GIT_SSH_COMMAND = before;
 });
+
+test('fichiers modifiés sur le serveur : signalés, bloquants seulement en cas de conflit', async () => {
+  fs.writeFileSync(path.join(work, 'été.sh'), 'echo 1'); fs.writeFileSync(path.join(work, 'b.txt'), 'b');
+  push('v6');
+  const { id } = await add('j');
+  await until(id, (p) => p.deployedSha);
+  const at = (f) => path.join(tmp, 'j', f);
+  fs.chmodSync(at('été.sh'), 0o755); fs.writeFileSync(at('b.txt'), 'local');
+  const sha = push('v7');
+  const p = await until(id, (x) => x.deployedSha === sha);
+  assert.deepEqual(p.history[0].localChanges, ['b.txt', 'été.sh (droits seulement)']);
+  assert.equal(fs.readFileSync(at('b.txt'), 'utf8'), 'local');
+  assert.equal(fs.readFileSync(at('v.txt'), 'utf8'), 'v7');
+
+  fs.writeFileSync(path.join(work, 'b.txt'), 'distant');
+  push('v8');
+  const q = await until(id, (x) => x.history[0].status === 'failed');
+  assert.equal(q.deployedSha, sha);
+  assert.equal(fs.readFileSync(at('b.txt'), 'utf8'), 'local');
+  assert.equal(fs.readFileSync(at('v.txt'), 'utf8'), 'v7');
+  assert.match((await api('GET', `/${id}/logs/${q.history[0].id}`)).log, /seraient écrasés[^]*b\.txt/);
+});
+
+test('déployé à la main : accepté si le code en place est celui de GitHub', async () => {
+  const { id } = await add('k', 'exit 1');
+  await until(id, (p) => p.history[0]?.status === 'failed');
+  git(path.join(tmp, 'k'), 'reset', '--hard', 'HEAD~1');
+  assert.equal((await api('POST', `/${id}/mark`)).code, 409);
+  assert.equal((await get(id)).deployedSha, null);
+  git(path.join(tmp, 'k'), 'pull', '--ff-only');
+  assert.equal((await api('POST', `/${id}/mark`)).code, 200);
+  await new Promise((r) => setTimeout(r, 2000));
+  const p = await get(id);
+  assert.equal(p.deployedSha, p.remoteSha);
+  assert.deepEqual(p.history.map((h) => h.status), ['manual', 'failed']);
+  const sha = push('v9');
+  await until(id, (x) => x.history[0].sha === sha && x.history[0].status === 'failed');
+});

@@ -50,6 +50,7 @@ async function api(req, parts) {
     case 'DELETE :id': deployer.remove(id); return {};
     case 'POST :id/check': await deployer.check(id); return view(deployer.get(id));
     case 'POST :id/deploy': deployer.deploy(id, 'manual'); return view(deployer.get(id));
+    case 'POST :id/mark': await deployer.markDeployed(id); return view(deployer.get(id));
     case 'GET :id/logs': return { log: deployer.readLog(id, deployId) };
     default: throw Object.assign(new Error('Route inconnue.'), { status: 404 });
   }

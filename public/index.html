@@ -38,6 +38,7 @@ button.danger { color: var(--bad); }
 .status { font-weight: 600; font-size: 14px; white-space: nowrap; color: var(--muted); }
 .status.ok { color: var(--accent); } .status.bad { color: var(--bad); } .status.wait { color: var(--wait); }
 .error { color: var(--bad); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.warning { color: var(--wait); font-size: 14px; overflow-wrap: anywhere; }
 code, pre { font-family: ui-monospace, monospace; font-size: 13px; }
 code { overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -143,7 +144,7 @@ function el(tag, props = {}, ...children) {
 }
 const short = (sha) => sha ? sha.slice(0, 7) : 'aucune';
 const date = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
-const LABEL = { running: 'En cours', success: 'Réussi', failed: 'Échec', interrupted: 'Interrompu' };
+const LABEL = { running: 'En cours', success: 'Réussi', failed: 'Échec', interrupted: 'Interrompu', manual: 'Fait à la main' };
 
 function status(p) {
   if (p.history[0]?.status === 'running') return ['Déploiement en cours', 'wait'];
@@ -166,9 +167,11 @@ function card(p) {
       p.remoteSha && p.remoteSha !== p.deployedSha ? el('code', { textContent: short(p.remoteSha) }) : ''),
     el('p', { className: 'muted' }, el('code', { textContent: `${p.dir} $ ${p.command}` })));
   if (last) c.append(el('p', { className: 'muted', textContent: `Dernier déploiement : ${date(last.startedAt)}${last.message ? ` — ${last.message}` : ''}` }));
+  if (last?.localChanges?.length) c.append(el('p', { className: 'warning', textContent: `Modifié sur le serveur : ${last.localChanges.join(', ')}` }));
   if (p.checkError) c.append(el('p', { className: 'error', textContent: p.checkError }));
   c.append(el('div', { className: 'actions' },
     act('Déployer', () => api('POST', `/${p.id}/deploy`), { className: 'primary' }),
+    ...(text === 'Échec du déploiement' ? [act('Déployé à la main', () => api('POST', `/${p.id}/mark`))] : []),
     act('Vérifier', () => api('POST', `/${p.id}/check`)),
     act('Journal', () => openLogs(p.id), { disabled: !last }),
     act(p.enabled ? 'Mettre en pause' : 'Reprendre', () => api('PUT', `/${p.id}`, { enabled: !p.enabled })),

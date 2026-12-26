@@ -164,16 +164,38 @@ export class Deployer {
     return job;
   }
 
-  async #deploy(p, trigger) {
-    const d = { id: randomUUID(), trigger, status: 'running', sha: p.remoteSha, message: '', startedAt: Date.now(), endedAt: null };
+  // Déploiement fait à la main : Vigie ne peut pas le deviner, elle vérifie seulement le code en place.
+  async markDeployed(id) {
+    this.assertIdle(id);
+    const p = this.get(id);
+    this.pending.add(id);
+    try {
+      const head = await git(['rev-parse', 'HEAD'], p.dir).catch(() => null);
+      if (!head || head !== p.remoteSha)
+        throw Object.assign(new Error(`Le répertoire ${p.dir} n'est pas à la version de GitHub (${p.remoteSha?.slice(0, 7) ?? 'inconnue'}). Fais d'abord un git pull, ou clique sur « Déployer ».`), { status: 409 });
+      const now = Date.now();
+      const d = { id: randomUUID(), trigger: 'mark', status: 'manual', sha: head, message: await git(['log', '-1', '--format=%s'], p.dir), startedAt: now, endedAt: now };
+      fs.writeFileSync(this.logPath(d.id), 'Déploiement fait à la main : aucune commande lancée par Vigie.\n', { mode: 0o600 });
+      this.#record(p, d);
+      p.deployedSha = p.attemptedSha = head;
+      this.save();
+    } finally { this.pending.delete(id); }
+  }
+
+  #record(p, d) {
     p.history.unshift(d);
     for (const old of p.history.splice(this.settings.values.historySize)) fs.rmSync(this.logPath(old.id), { force: true });
+  }
+
+  async #deploy(p, trigger) {
+    const d = { id: randomUUID(), trigger, status: 'running', sha: p.remoteSha, message: '', startedAt: Date.now(), endedAt: null };
+    this.#record(p, d);
     p.attemptedSha = p.remoteSha;
     this.save();
     const fd = fs.openSync(this.logPath(d.id), 'a', 0o600);
     const log = (s) => fs.writeSync(fd, s + '\n');
     try {
-      d.sha = await this.#sync(p, log);
+      d.sha = await this.#sync(p, d, log);
       p.attemptedSha = p.remoteSha = d.sha;
       d.message = await git(['log', '-1', '--format=%s'], p.dir);
       this.save();
@@ -193,7 +215,7 @@ export class Deployer {
     }
   }
 
-  async #sync(p, log) {
+  async #sync(p, d, log) {
     const { dir, repo, branch } = p;
     const exists = fs.existsSync(dir) && fs.readdirSync(dir).length > 0;
     if (!exists) {
@@ -207,9 +229,11 @@ export class Deployer {
     const origin = await git(['remote', 'get-url', 'origin'], dir);
     if (!sameRepo(origin, repo))
       throw new Error(`${dir} est un clone d'un autre dépôt (${origin}). Rien n'a été modifié.`);
-    const dirty = await git(['status', '--porcelain', '--untracked-files=no'], dir);
-    if (dirty)
-      throw new Error(`Des fichiers suivis ont été modifiés sur le serveur. Annule ou commite ces changements :\n${dirty}`);
+    // Comme git pull : signalé, mais bloquant seulement si GitHub change les mêmes fichiers.
+    const diff = async (...opts) => (await git([...opts, '-c', 'core.quotePath=false', 'diff', '--name-only', 'HEAD'], dir)).split('\n').filter(Boolean);
+    const content = await diff('-c', 'core.fileMode=false');
+    d.localChanges = (await diff()).map((f) => content.includes(f) ? f : `${f} (droits seulement)`);
+    if (d.localChanges.length) log(`⚠ Fichiers modifiés sur le serveur, conservés :\n  ${d.localChanges.join('\n  ')}`);
 
     log(`→ Mise à jour de ${dir} (${branch})`);
     await git(['fetch', '--', repo, `refs/heads/${branch}`], dir);
@@ -218,7 +242,9 @@ export class Deployer {
     if (!known) await git(['checkout', '-b', branch, sha], dir);
     else {
       await git(['checkout', branch, '--'], dir);
-      await git(['merge', '--ff-only', sha], dir).catch((e) => {
+      await git(['merge', '--ff-only', sha], dir).catch(async (e) => {
+        const ancestor = await git(['merge-base', '--is-ancestor', 'HEAD', sha], dir).then(() => true, () => false);
+        if (ancestor) throw new Error(`Des fichiers du serveur seraient écrasés par la nouvelle version. Rien n'a été modifié.\n${e.message}`);
         throw new Error(`Avance rapide impossible : l'historique de « ${branch} » a divergé (push forcé ou commit fait sur le serveur ?).\n${e.message}`);
       });
     }

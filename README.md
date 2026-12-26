@@ -50,9 +50,9 @@ Cette clé donne accès **en lecture et en écriture** à tous les dépôts de t
 ## Ce qu'il faut savoir
 
 - **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.
-- **Un échec n'est pas relancé en boucle.** Vigie attend le commit suivant, ou un clic sur « Déployer ».
+- **Un échec n'est pas relancé en boucle.** Vigie attend le commit suivant, ou un clic sur « Déployer ». Si tu as déployé toi-même entre-temps, clique sur « Déployé à la main » : la carte repasse « À jour » sans rien lancer.
 - **Aucun retour arrière automatique.** Après un échec, le code du répertoire est déjà celui du nouveau commit.
-- **Les fichiers non suivis (`.env`, données) sont conservés.** Si un fichier suivi a été modifié sur le serveur, ou après un push forcé, Vigie s'arrête sans rien écraser.
+- **Les fichiers non suivis (`.env`, données) sont conservés.** Un fichier suivi modifié sur le serveur est signalé sur la carte et dans le journal, et le déploiement continue avec lui. Si la nouvelle version change ce même fichier, ou après un push forcé, Vigie s'arrête sans rien écraser.
 - **Un déploiement à la fois**, les autres attendent.
 - **Ne fais pas déployer Vigie par elle-même** : son redémarrage couperait le déploiement.
 - Tout push sur la branche suivie s'exécute sur le serveur, avec les droits de l'utilisateur du service.
