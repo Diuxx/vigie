@@ -306,7 +306,7 @@ test('chaque fichier livré est connu des scripts', () => {
 });
 
 test("l'interface sert ses fichiers, et rien d'autre", async () => {
-  for (const [f, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/owl-fail.svg', 'image/svg'], ['/fonts/hanken-grotesk-latin-wght-normal.woff2', 'font/woff2']]) {
+  for (const [f, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/owl-fail.svg', 'image/svg'], ['/sw.js', 'text/javascript'], ['/offline.html', 'text/html'], ['/fonts/hanken-grotesk-latin-wght-normal.woff2', 'font/woff2']]) {
     const r = await fetch(base + f);
     assert.equal(r.status, 200, f);
     assert.ok(r.headers.get('content-type').startsWith(type), f);

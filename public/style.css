@@ -182,7 +182,8 @@ input:focus-visible, textarea:focus-visible { outline: 0; box-shadow: 0 0 0 2px 
   .hero img { width: 126px; height: 126px; }
   .hero h1 { margin-top: 20px; font-size: 32px; line-height: 1.12; }
   .hero p { margin-top: 8px; font-size: 16px; }
-  .hero .pill, .pill.with-icon.add { display: none; }
+  .hero:not(.away) .pill, .pill.with-icon.add { display: none; }
+  .hero.away .pill { margin-top: 24px; }
   .list { gap: 8px; }
   .row { gap: 12px; padding: 16px 18px; }
   .row > svg, .row .state small, .state .long { display: none; }

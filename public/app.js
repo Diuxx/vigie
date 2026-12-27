@@ -32,9 +32,10 @@ function circle(label, name, onclick, extra = '') {
 }
 
 /* --- Serveur --- */
-async function call(method, url, data) {
+async function call(method, url, data, signal) {
   const res = await fetch(url, {
     method,
+    signal,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
     body: method === 'GET' ? undefined : JSON.stringify(data ?? {}),
   });
@@ -87,7 +88,7 @@ setInterval(() => {
 }, 1000);
 
 /* --- État d'un projet --- */
-let projects = [], nextCheckAt = null, updateAvailable = false, loaded = false, offline = false, moved = false;
+let projects = [], nextCheckAt = null, updateAvailable = false, loaded = false, failures = 0, moved = false;
 
 function state(p) {
   const last = p.history[0];
@@ -572,13 +573,13 @@ function draw() {
   return { home: drawHome, project: drawProject, add: drawAdd, settings: drawSettings }[route.view]();
 }
 async function refresh() {
-  const out = await api('GET');
+  const out = await call('GET', '/api/projects', undefined, AbortSignal.timeout(10_000));
   if (moved) return;
   projects = out.projects;
   skew = out.now - Date.now();
   nextCheckAt = out.nextCheckIn === null ? null : Date.now() + out.nextCheckIn;
   updateAvailable = !!out.updateAvailable;
-  if (offline) { offline = false; toast(''); }
+  if (failures) { failures = 0; toast(''); if (route.view === 'home') drawn = {}; }
   loaded = true;
   await draw();
 }
@@ -591,8 +592,28 @@ window.addEventListener('hashchange', () => {
 });
 async function tick() {
   if (moved) return;
-  try { await refresh(); } catch { if (!moved) { offline = true; nextCheckAt = null; toast('Vigie ne répond plus.'); } }
+  try { await refresh(); } catch { if (!moved) unreachable(); }
   setTimeout(tick, 2000);
 }
+// L'accueil ne doit pas continuer à dire que tout va bien. Ailleurs, un message suffit : une saisie peut être en cours.
+function unreachable() {
+  failures += 1;
+  nextCheckAt = null;
+  if (failures < 2) return; // une seule requête perdue n'est pas une panne
+  if (route.view !== 'home') return toast('Vigie est injoignable. Reconnexion automatique…');
+  document.title = 'Vigie est injoignable';
+  $('#favicon').href = '/owl-pause.svg';
+  once('away', failures > 1, () => {
+    delete drawn.home;
+    page.classList.add('is-home');
+    mount(el('header', { className: 'header' }, el('div', { className: 'brand', textContent: 'Vigie' })),
+      el('main', { className: 'home' }, el('section', { className: 'hero away' },
+        el('img', { src: '/owl-pause.svg', alt: '' }),
+        el('div', {}, el('h1', { textContent: 'Vigie est injoignable' }),
+          el('p', {}, 'Rouvre ton tunnel SSH vers le port ', el('span', { className: 'strong', textContent: location.port || '80' }), '.', el('br'), 'La reconnexion est automatique.')),
+        el('button', { className: 'pill', textContent: 'Réessayer', onclick: () => refresh().catch(() => {}) }))));
+  });
+}
+navigator.serviceWorker?.register('/sw.js').catch(() => {}); // seulement pour l'écran « injoignable »
 route = readRoute();
 tick();

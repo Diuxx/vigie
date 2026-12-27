@@ -47,6 +47,8 @@ ssh -L 4400:localhost:4400 utilisateur@serveur
 
 Ne la publie pas derrière un reverse proxy sans authentification.
 
+Chrome et Edge peuvent installer Vigie comme une application (PWA) depuis cette adresse. Le tunnel reste nécessaire : sans lui, elle affiche « Vigie est injoignable » et se reconnecte dès qu'il est rouvert.
+
 ## Donner l'accès à GitHub
 
 Dans « Réglages », « Tester la connexion » vérifie la clé SSH de l'utilisateur du serveur. Si elle ne marche pas, « Créer une clé » en crée une réservée à Vigie, à coller dans GitHub (Settings, SSH and GPG keys).
