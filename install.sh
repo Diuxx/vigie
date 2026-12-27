@@ -50,7 +50,7 @@ main() {
   fi
 
   step "Copie des fichiers dans $APP"
-  sudo install -d -o "$user" -g "$group" "$APP" "$APP/public"
+  sudo install -d -o "$user" -g "$group" "$APP"
   if [ "$src" != "$APP" ]; then
     # L'ancienne version reste dans previous/, pour rollback.sh.
     if [ -f "$APP/release.json" ]; then
@@ -58,9 +58,12 @@ main() {
       mkdir /opt/vigie/previous
       cp -a "$APP"/*.js "$APP"/*.sh "$APP"/*.json "$APP/README.md" "$APP/public" /opt/vigie/previous/
     fi
-    for f in server.js deployer.js settings.js env.js updater.js package.json README.md public/index.html; do
+    for f in server.js deployer.js settings.js env.js updater.js package.json README.md; do
       sudo install -m 644 -o "$user" -g "$group" "$src/$f" "$APP/$f"
     done
+    sudo rm -rf /opt/vigie/public
+    sudo cp -r "$src/public" /opt/vigie/public
+    sudo chown -R "$user:$group" /opt/vigie/public
     for f in install.sh uninstall.sh rollback.sh; do
       sudo install -m 755 -o "$user" -g "$group" "$src/$f" "$APP/$f"
     done

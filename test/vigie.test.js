@@ -297,10 +297,20 @@ test('mise à jour de Vigie : essai, remplacement, version précédente gardée'
 });
 
 test('chaque fichier livré est connu des scripts', () => {
-  const files = git('.', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter((f) => !f.startsWith('test/') && f !== '.gitignore');
+  const files = git('.', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter((f) => !/^(test|public)\//.test(f) && f !== '.gitignore');
   const [inst, un] = ['install.sh', 'uninstall.sh'].map((f) => fs.readFileSync(f, 'utf8'));
   for (const f of files) {
     assert.ok(inst.includes(` ${f}`), `install.sh : ${f}`);
     assert.ok(un.includes(`/opt/vigie/${f}`), `uninstall.sh : ${f}`);
   }
+});
+
+test("l'interface sert ses fichiers, et rien d'autre", async () => {
+  for (const [f, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/owl-fail.svg', 'image/svg'], ['/fonts/hanken-grotesk-latin-wght-normal.woff2', 'font/woff2']]) {
+    const r = await fetch(base + f);
+    assert.equal(r.status, 200, f);
+    assert.ok(r.headers.get('content-type').startsWith(type), f);
+  }
+  for (const f of ['/server.js', '/..%2fserver.js', '/data/projects.json', '/fonts/'])
+    assert.equal((await fetch(base + f)).status, 404, f);
 });

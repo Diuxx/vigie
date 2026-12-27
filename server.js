@@ -12,7 +12,15 @@ const dataDir = process.env.DATA_DIR ?? path.join(root, 'data');
 const settings = new Settings(dataDir);
 const deployer = new Deployer(dataDir, settings);
 const updater = new Updater(root, dataDir, deployer);
-const page = fs.readFileSync(path.join(root, 'public/index.html'));
+
+// Fichiers de l'interface, lus une fois : seuls ceux-ci peuvent être servis.
+const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
+const publicDir = path.join(root, 'public');
+const assets = new Map(fs.readdirSync(publicDir, { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile() && TYPES[f.name.split('.').pop()])
+  .map((f) => path.join(f.parentPath, f.name))
+  .map((file) => [`/${path.relative(publicDir, file).split(path.sep).join('/')}`, { type: TYPES[file.split('.').pop()], body: fs.readFileSync(file) }]));
+assets.set('/', assets.get('/index.html'));
 
 // Cette interface exécute des commandes sur le serveur : elle n'écoute que sur
 // 127.0.0.1, et refuse les requêtes qu'un autre site ferait envoyer au navigateur.
@@ -39,7 +47,7 @@ async function api(req, parts) {
   const [, , id, action, deployId] = parts;
   const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
   switch (route) {
-    case 'GET ': return { nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), updateAvailable: updater.available, projects: deployer.projects.map(view) };
+    case 'GET ': return { now: Date.now(), nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), updateAvailable: updater.available, projects: deployer.projects.map(view) };
     case 'POST ': {
       const p = deployer.add(await body(req));
       deployer.check(p.id);
@@ -108,12 +116,14 @@ async function handle(req, res) {
     const parts = pathname.split('/').filter(Boolean);
     if (parts[0] === 'api' && parts[1] === 'projects') return json(200, await api(req, parts));
     if (parts[0] === 'api' && parts[1] === 'settings') return json(200, await settingsApi(req, parts[2]));
-    if (req.method !== 'GET' || pathname !== '/') return json(404, { error: 'Page introuvable.' });
+    const asset = req.method === 'GET' && assets.get(pathname);
+    if (!asset) return json(404, { error: 'Page introuvable.' });
     res.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      'content-type': asset.type,
+      'cache-control': 'no-cache',
+      'content-security-policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     });
-    res.end(page);
+    res.end(asset.body);
   } catch (e) {
     if (!e.status) console.error(e);
     json(e.status ?? 500, { error: e.status ? e.message : 'Erreur interne, voir les journaux du service.' });

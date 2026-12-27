@@ -34,8 +34,8 @@ main() {
   cd /
   sudo rm -f /opt/vigie/server.js /opt/vigie/deployer.js /opt/vigie/settings.js /opt/vigie/env.js /opt/vigie/updater.js /opt/vigie/rollback.sh /opt/vigie/release.json /opt/vigie/package.json /opt/vigie/README.md \
     /opt/vigie/install.sh /opt/vigie/uninstall.sh /opt/vigie/vigie.service /opt/vigie/.gitignore \
-    /opt/vigie/public/index.html /opt/vigie/test/vigie.test.js
-  sudo rm -rf /opt/vigie/previous /opt/vigie/data/update
+    /opt/vigie/test/vigie.test.js
+  sudo rm -rf /opt/vigie/public /opt/vigie/previous /opt/vigie/data/update
   if [ -n "$purge" ]; then
     sudo rm -f /opt/vigie/data/projects.json /opt/vigie/data/projects.json.tmp \
       /opt/vigie/data/settings.json /opt/vigie/data/settings.json.tmp \
@@ -43,7 +43,7 @@ main() {
     sudo find /opt/vigie/data/logs -maxdepth 1 -type f -name '*.log' -delete 2>/dev/null || true
     sudo find /opt/vigie/data/env -maxdepth 1 -type f -name '*.bak' -delete 2>/dev/null || true
   fi
-  for d in /opt/vigie/public /opt/vigie/test /opt/vigie/data/logs /opt/vigie/data/ssh /opt/vigie/data/env /opt/vigie/data /opt/vigie; do
+  for d in /opt/vigie/test /opt/vigie/data/logs /opt/vigie/data/ssh /opt/vigie/data/env /opt/vigie/data /opt/vigie; do
     [ ! -d "$d" ] || sudo rmdir --ignore-fail-on-non-empty "$d"
   done
 

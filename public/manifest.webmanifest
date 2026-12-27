@@ -1,0 +1,14 @@
+{
+  "name": "Vigie",
+  "short_name": "Vigie",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1814",
+  "theme_color": "#0e1814",
+  "icons": [
+    { "src": "/vigie.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/vigie-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/vigie-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

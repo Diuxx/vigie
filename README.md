@@ -55,16 +55,16 @@ Cette clé donne accès **en lecture et en écriture** à tous les dépôts de t
 
 ## Variables d'un projet (`.env`)
 
-Le bouton « Variables » crée le `.env` du projet à partir de `.env.example` (ou `.env.exemple`, `.env.sample`, `.env.dist`), ou modifie celui qui existe. Les valeurs restent masquées tant que tu ne cliques pas sur « Afficher et modifier ». Les variables du modèle absentes du `.env` sont signalées.
+L'onglet « Variables » d'un projet crée son `.env` à partir de `.env.example` (ou `.env.exemple`, `.env.sample`, `.env.dist`), ou modifie celui qui existe. Les valeurs restent masquées, et ne quittent le serveur que si tu les affiches ou en modifies une. Seules les lignes changées sont réécrites : commentaires et ordre sont conservés. « Modifier en texte » permet d'ajouter ou de retirer des variables. Celles du modèle absentes du `.env` sont signalées.
 
 Vigie écrit seulement le fichier : c'est l'application, ou Compose, qui le lit au déploiement suivant. La version remplacée est gardée en clair dans `data/env/<id du projet>.bak`, lisible par ton seul utilisateur.
 
 ## Ce qu'il faut savoir
 
 - **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.
-- **Un échec n'est pas relancé en boucle.** Vigie attend le commit suivant, ou un clic sur « Déployer ». Si tu as déployé toi-même entre-temps, clique sur « Déployé à la main » : la carte repasse « À jour » sans rien lancer.
+- **Un échec n'est pas relancé en boucle.** Vigie attend le commit suivant, ou un clic sur « Déployer ». Si tu as déployé toi-même entre-temps, clique sur « Déployé à la main » : le projet repasse « À jour » sans rien lancer.
 - **Aucun retour arrière automatique.** Après un échec, le code du répertoire est déjà celui du nouveau commit.
-- **Les fichiers non suivis (`.env`, données) sont conservés.** Un fichier suivi modifié sur le serveur est signalé sur la carte et dans le journal, et le déploiement continue avec lui. Si la nouvelle version change ce même fichier, ou après un push forcé, Vigie s'arrête sans rien écraser.
+- **Les fichiers non suivis (`.env`, données) sont conservés.** Un fichier suivi modifié sur le serveur est signalé sur l'accueil et dans le journal, et le déploiement continue avec lui. Si la nouvelle version change ce même fichier, ou après un push forcé, Vigie s'arrête sans rien écraser.
 - **Un déploiement à la fois**, les autres attendent.
 - **N'ajoute pas Vigie à la liste des projets** : son redémarrage couperait le déploiement. Utilise le bouton de « Réglages ».
 - Tout push sur la branche suivie s'exécute sur le serveur, avec les droits de l'utilisateur du service.

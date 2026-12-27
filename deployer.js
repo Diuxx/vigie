@@ -212,6 +212,7 @@ export class Deployer {
       log('\n✔ Déploiement réussi');
     } catch (e) {
       d.status = 'failed';
+      d.error = e.message.split('\n')[0];
       log(`\n✖ ${e.message}`);
     } finally {
       d.endedAt = Date.now();
