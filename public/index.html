@@ -38,7 +38,7 @@ button.danger { color: var(--bad); }
 .status { font-weight: 600; font-size: 14px; white-space: nowrap; color: var(--muted); }
 .status.ok { color: var(--accent); } .status.bad { color: var(--bad); } .status.wait { color: var(--wait); }
 .error { color: var(--bad); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.warning { color: var(--wait); font-size: 14px; overflow-wrap: anywhere; }
+.warning { white-space: pre-wrap; color: var(--wait); font-size: 14px; overflow-wrap: anywhere; }
 code, pre { font-family: ui-monospace, monospace; font-size: 13px; }
 code { overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -51,7 +51,7 @@ input, textarea, select { font: inherit; font-weight: 400; width: 100%; padding:
 textarea { font-family: ui-monospace, monospace; font-size: 14px; resize: vertical; }
 pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .github { display: grid; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-pre.key { height: auto; margin: 0; }
+pre.key { height: auto; max-height: 40dvh; margin: 0; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -112,6 +112,24 @@ pre.key { height: auto; margin: 0; }
   </section>
 </dialog>
 
+<dialog id="env" aria-labelledby="env-title">
+  <h2 id="env-title"></h2>
+  <form id="env-form" autocomplete="off">
+    <p class="muted" id="env-help"></p>
+    <p class="warning" id="env-warning"></p>
+    <pre id="env-names" class="key" tabindex="0"></pre>
+    <label id="env-edit">Contenu du .env
+      <textarea id="env-content" rows="14" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+      <small>Pris en compte au prochain déploiement.</small></label>
+    <p class="error" id="env-error" role="alert"></p>
+    <div class="actions">
+      <button class="primary" id="env-save">Enregistrer</button>
+      <button type="button" class="primary" id="env-reveal"></button>
+      <button type="button" id="env-close">Fermer</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="logs" aria-labelledby="logs-title">
   <h2 id="logs-title"></h2>
   <form method="dialog">
@@ -168,12 +186,14 @@ function card(p) {
     el('p', { className: 'muted' }, el('code', { textContent: `${p.dir} $ ${p.command}` })));
   if (last) c.append(el('p', { className: 'muted', textContent: `Dernier déploiement : ${date(last.startedAt)}${last.message ? ` — ${last.message}` : ''}` }));
   if (last?.localChanges?.length) c.append(el('p', { className: 'warning', textContent: `Modifié sur le serveur : ${last.localChanges.join(', ')}` }));
+  if (p.envMissing) c.append(el('p', { className: 'warning', textContent: 'Pas encore de .env. Ce projet fournit un modèle : clique sur « Variables ».' }));
   if (p.checkError) c.append(el('p', { className: 'error', textContent: p.checkError }));
   c.append(el('div', { className: 'actions' },
     act('Déployer', () => api('POST', `/${p.id}/deploy`), { className: 'primary' }),
     ...(text === 'Échec du déploiement' ? [act('Déployé à la main', () => api('POST', `/${p.id}/mark`))] : []),
     act('Vérifier', () => api('POST', `/${p.id}/check`)),
     act('Journal', () => openLogs(p.id), { disabled: !last }),
+    act('Variables', () => openEnv(p)),
     act(p.enabled ? 'Mettre en pause' : 'Reprendre', () => api('PUT', `/${p.id}`, { enabled: !p.enabled })),
     act('Modifier', () => openEdit(p))));
   return c;
@@ -286,6 +306,49 @@ $('remove').onclick = async () => {
   try { await api('DELETE', `/${editing.id}`); $('edit').close(); attempt(() => {}); }
   catch (err) { $('form-error').textContent = err.message; }
 };
+
+let env = null;
+function showEnv() {
+  const { exists, template, names, missing, ignored, editing } = env;
+  $('env-help').textContent = exists
+    ? (editing ? 'Les valeurs sont visibles à l\'écran.' : `${names.length} variables. Les valeurs sont masquées.`)
+    : template ? `Ce projet n'a pas de .env. Tu peux le créer à partir de ${template}, puis remplacer les valeurs.` : 'Ce projet n\'a ni .env ni modèle.';
+  $('env-warning').textContent = [
+    missing.length ? `Dans ${template}, mais absentes du .env : ${missing.join(', ')}.` : '',
+    ignored ? '' : 'Attention : Git n\'ignore pas .env dans ce dépôt. Ajoute-le à .gitignore pour ne pas publier tes secrets.',
+  ].filter(Boolean).join('\n');
+  $('env-names').hidden = editing || !exists;
+  $('env-names').textContent = names.map((n) => `${n}=••••••`).join('\n');
+  $('env-edit').hidden = $('env-save').hidden = !editing;
+  $('env-reveal').hidden = editing;
+  $('env-reveal').textContent = exists ? 'Afficher et modifier' : template ? `Créer depuis ${template}` : 'Créer un .env';
+}
+async function openEnv(p) {
+  env = { ...await api('GET', `/${p.id}/env`), id: p.id, editing: false };
+  $('env-title').textContent = `Variables de ${p.name}`;
+  $('env-error').textContent = '';
+  showEnv();
+  $('env').showModal();
+}
+$('env-reveal').onclick = async () => {
+  try {
+    env = { ...env, ...await api('GET', `/${env.id}/env/values`), editing: true };
+    $('env-content').value = env.content;
+    delete env.content;
+    showEnv();
+  } catch (e) { $('env-error').textContent = e.message; }
+};
+$('env-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!env.editing) return;
+  try {
+    await api('PUT', `/${env.id}/env`, { content: $('env-content').value, version: env.version });
+    $('env').close();
+    attempt(() => {});
+  } catch (err) { $('env-error').textContent = err.message; }
+};
+$('env-close').onclick = () => $('env').close();
+$('env').onclose = () => { env = null; $('env-content').value = ''; };
 
 async function openLogs(id) {
   viewing = id;

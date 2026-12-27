@@ -52,7 +52,7 @@ main() {
   step "Copie des fichiers dans $APP"
   sudo install -d -o "$user" -g "$group" "$APP" "$APP/public"
   if [ "$src" != "$APP" ]; then
-    for f in server.js deployer.js settings.js package.json README.md public/index.html; do
+    for f in server.js deployer.js settings.js env.js package.json README.md public/index.html; do
       sudo install -m 644 -o "$user" -g "$group" "$src/$f" "$APP/$f"
     done
     for f in install.sh uninstall.sh; do

@@ -103,10 +103,14 @@ export class Deployer {
   remove(id) {
     this.assertIdle(id);
     const p = this.get(id);
+    fs.rmSync(this.envBackup(id), { force: true });
     for (const h of p.history) fs.rmSync(this.logPath(h.id), { force: true });
     this.projects = this.projects.filter((x) => x !== p);
     this.save();
   }
+
+  // Dernière version remplacée du .env, hors du dépôt pour ne jamais être commitée.
+  envBackup(id) { return path.join(path.dirname(this.file), 'env', `${id}.bak`); }
 
   logPath(deployId) { return path.join(this.logDir, `${deployId}.log`); }
 

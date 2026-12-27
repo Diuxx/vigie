@@ -211,3 +211,34 @@ test('déployé à la main : accepté si le code en place est celui de GitHub', 
   const sha = push('v9');
   await until(id, (x) => x.history[0].sha === sha && x.history[0].status === 'failed');
 });
+
+test('variables : modèle, valeurs masquées, conflit et sauvegarde', async () => {
+  fs.writeFileSync(path.join(work, '.env.example'), '# modèle\nPORT=3000\nSECRET=CHANGE_ME\n');
+  fs.writeFileSync(path.join(work, '.gitignore'), '.env\n');
+  push('v10');
+  const { id } = await add('l');
+  await until(id, (p) => p.deployedSha);
+  const file = path.join(tmp, 'l/.env');
+  assert.equal((await get(id)).envMissing, true);
+  const first = await api('GET', `/${id}/env/values`);
+  assert.deepEqual([first.exists, first.template, first.ignored, first.content], [false, '.env.example', true, '# modèle\nPORT=3000\nSECRET=CHANGE_ME\n']);
+  assert.equal((await api('PUT', `/${id}/env`, { content: '# à moi\nSECRET="a b=c"', version: first.version })).code, 200);
+  assert.equal(fs.readFileSync(file, 'utf8'), '# à moi\nSECRET="a b=c"\n');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+  const masked = await api('GET', `/${id}/env`);
+  assert.deepEqual([masked.names, masked.missing], [['SECRET'], ['PORT']]);
+  assert.ok(!JSON.stringify([masked, await api('GET')]).includes('a b=c'), 'aucune valeur sans demande');
+
+  fs.writeFileSync(file, 'SECRET=serveur\n'); fs.chmodSync(file, 0o640);
+  assert.equal((await api('PUT', `/${id}/env`, { content: 'X=1', version: masked.version })).code, 409);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'SECRET=serveur\n');
+  const { version } = await api('GET', `/${id}/env`);
+  assert.equal((await api('PUT', `/${id}/env`, { content: 'X=1', version })).code, 200);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o640);
+  const backup = path.join(tmp, 'data/env', `${id}.bak`);
+  assert.equal(fs.readFileSync(backup, 'utf8'), 'SECRET=serveur\n');
+  await api('DELETE', `/${id}`);
+  assert.ok(!fs.existsSync(backup));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'X=1\n');
+});

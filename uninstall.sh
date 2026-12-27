@@ -32,7 +32,7 @@ main() {
   # Seulement les fichiers de Vigie : un projet a pu être placé dans ce dossier.
   step "Suppression des fichiers de Vigie"
   cd /
-  sudo rm -f /opt/vigie/server.js /opt/vigie/deployer.js /opt/vigie/settings.js /opt/vigie/package.json /opt/vigie/README.md \
+  sudo rm -f /opt/vigie/server.js /opt/vigie/deployer.js /opt/vigie/settings.js /opt/vigie/env.js /opt/vigie/package.json /opt/vigie/README.md \
     /opt/vigie/install.sh /opt/vigie/uninstall.sh /opt/vigie/vigie.service /opt/vigie/.gitignore \
     /opt/vigie/public/index.html /opt/vigie/test/vigie.test.js
   if [ -n "$purge" ]; then
@@ -40,8 +40,9 @@ main() {
       /opt/vigie/data/settings.json /opt/vigie/data/settings.json.tmp \
       /opt/vigie/data/ssh/id_ed25519 /opt/vigie/data/ssh/id_ed25519.pub
     sudo find /opt/vigie/data/logs -maxdepth 1 -type f -name '*.log' -delete 2>/dev/null || true
+    sudo find /opt/vigie/data/env -maxdepth 1 -type f -name '*.bak' -delete 2>/dev/null || true
   fi
-  for d in /opt/vigie/public /opt/vigie/test /opt/vigie/data/logs /opt/vigie/data/ssh /opt/vigie/data /opt/vigie; do
+  for d in /opt/vigie/public /opt/vigie/test /opt/vigie/data/logs /opt/vigie/data/ssh /opt/vigie/data/env /opt/vigie/data /opt/vigie; do
     [ ! -d "$d" ] || sudo rmdir --ignore-fail-on-non-empty "$d"
   done
 

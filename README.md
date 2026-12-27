@@ -47,6 +47,12 @@ Dans « Réglages », « Tester la connexion » vérifie la clé SSH de l'utilis
 
 Cette clé donne accès **en lecture et en écriture** à tous les dépôts de ton compte. Elle est stockée sans phrase secrète dans `data/ssh`, lisible par ton seul utilisateur.
 
+## Variables d'un projet (`.env`)
+
+Le bouton « Variables » crée le `.env` du projet à partir de `.env.example` (ou `.env.exemple`, `.env.sample`, `.env.dist`), ou modifie celui qui existe. Les valeurs restent masquées tant que tu ne cliques pas sur « Afficher et modifier ». Les variables du modèle absentes du `.env` sont signalées.
+
+Vigie écrit seulement le fichier : c'est l'application, ou Compose, qui le lit au déploiement suivant. La version remplacée est gardée en clair dans `data/env/<id du projet>.bak`, lisible par ton seul utilisateur.
+
 ## Ce qu'il faut savoir
 
 - **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.

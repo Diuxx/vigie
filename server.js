@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Deployer } from './deployer.js';
 import { Settings } from './settings.js';
+import { envMissing, readEnv, writeEnv } from './env.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR ?? path.join(root, 'data');
@@ -30,7 +31,7 @@ async function body(req) {
   catch { throw Object.assign(new Error('JSON invalide.'), { status: 400 }); }
 }
 
-const view = (p) => ({ ...p, busy: deployer.pending.has(p.id) });
+const view = (p) => ({ ...p, busy: deployer.pending.has(p.id), envMissing: envMissing(p.dir) });
 
 async function api(req, parts) {
   const [, , id, action, deployId] = parts;
@@ -51,6 +52,14 @@ async function api(req, parts) {
     case 'POST :id/check': await deployer.check(id); return view(deployer.get(id));
     case 'POST :id/deploy': deployer.deploy(id, 'manual'); return view(deployer.get(id));
     case 'POST :id/mark': await deployer.markDeployed(id); return view(deployer.get(id));
+    case 'GET :id/env': return readEnv(deployer.get(id).dir, deployId === 'values');
+    case 'PUT :id/env': {
+      const input = await body(req);
+      deployer.assertIdle(id);
+      const { dir } = deployer.get(id);
+      writeEnv(dir, input, deployer.envBackup(id));
+      return readEnv(dir, false);
+    }
     case 'GET :id/logs': return { log: deployer.readLog(id, deployId) };
     default: throw Object.assign(new Error('Route inconnue.'), { status: 404 });
   }
