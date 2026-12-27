@@ -50,6 +50,7 @@ label small { font-weight: 400; color: var(--muted); }
 input, textarea, select { font: inherit; font-weight: 400; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: inherit; }
 textarea { font-family: ui-monospace, monospace; font-size: 14px; resize: vertical; }
 pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice { margin-bottom: 16px; }
 .github { display: grid; gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 pre.key { height: auto; max-height: 40dvh; margin: 0; }
 [hidden] { display: none !important; }
@@ -62,6 +63,7 @@ pre.key { height: auto; max-height: 40dvh; margin: 0; }
     <div class="actions"><button id="open-settings">Réglages</button><button class="primary" id="new">Ajouter un projet</button></div>
   </header>
   <p class="error" id="error" role="alert"></p>
+  <p class="warning notice" id="update-notice" hidden>Une nouvelle version de Vigie est disponible dans « Réglages ».</p>
   <div id="list"></div>
 </main>
 
@@ -109,6 +111,13 @@ pre.key { height: auto; max-height: 40dvh; margin: 0; }
       <button type="button" class="danger" id="key-remove">Supprimer la clé</button>
     </div>
     <p id="key-result" class="muted" role="status"></p>
+  </section>
+  <section class="github">
+    <h2>Version de Vigie</h2>
+    <p class="muted" id="version"></p>
+    <a id="version-changes" target="_blank" rel="noreferrer">Voir les changements</a>
+    <p class="error" id="version-error" role="alert"></p>
+    <div class="actions"><button type="button" class="primary" id="version-update">Mettre à jour Vigie</button></div>
   </section>
 </dialog>
 
@@ -220,7 +229,41 @@ $('open-settings').onclick = () => attempt(async () => {
   keyResult('');
   showKey();
   $('settings').showModal();
+  showVersion();
 });
+async function showVersion() {
+  $('version').textContent = 'Recherche d\'une nouvelle version…';
+  $('version-error').textContent = '';
+  $('version-changes').hidden = $('version-update').hidden = true;
+  try {
+    const v = await call('GET', '/api/settings/update');
+    if (!v.supported) { $('version').textContent = 'Mise à jour possible seulement sur une Vigie installée avec install.sh. Ici, utilise git pull.'; return; }
+    $('version').textContent = `Version installée : ${short(v.sha)}. ` + (v.available ? `Nouvelle version sur ${v.branch} : ${short(v.latest)}.` : v.error ? '' : 'Elle est à jour.');
+    $('version-error').textContent = v.error ?? '';
+    $('version-update').hidden = !v.available;
+    $('version-changes').hidden = !v.changes;
+    if (v.changes) $('version-changes').href = v.changes;
+  } catch (e) { $('version').textContent = ''; $('version-error').textContent = e.message; }
+}
+$('version-update').onclick = async () => {
+  const button = $('version-update');
+  button.disabled = true;
+  button.textContent = 'Vérification de la nouvelle version…';
+  $('version-error').textContent = '';
+  try {
+    const { sha } = await call('POST', '/api/settings/update');
+    moved = true; // arrête l'actualisation pendant le redémarrage
+    button.textContent = 'Redémarrage de Vigie…';
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const v = await call('GET', '/api/settings/update').catch(() => null);
+      if (v?.sha === sha) return location.reload();
+    }
+    throw new Error('Vigie n\'a pas redémarré. Sur le serveur, reviens en arrière avec : bash /opt/vigie/previous/rollback.sh');
+  } catch (e) { $('version-error').textContent = e.message; }
+  button.disabled = false;
+  button.textContent = 'Mettre à jour Vigie';
+};
 $('settings-close').onclick = () => $('settings').close();
 $('settings-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -265,6 +308,7 @@ async function refresh() {
   const out = await api('GET');
   if (moved) return;
   projects = out.projects;
+  $('update-notice').hidden = !out.updateAvailable;
   // Durée restante plutôt qu'une heure : l'horloge du serveur peut différer.
   countdown = { active: projects.some((p) => p.enabled), end: out.nextCheckIn === null ? null : Date.now() + out.nextCheckIn };
   showCountdown();

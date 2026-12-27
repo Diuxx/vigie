@@ -4,12 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Deployer } from './deployer.js';
 import { Settings } from './settings.js';
+import { Updater } from './updater.js';
 import { envMissing, readEnv, writeEnv } from './env.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR ?? path.join(root, 'data');
 const settings = new Settings(dataDir);
 const deployer = new Deployer(dataDir, settings);
+const updater = new Updater(root, dataDir, deployer);
 const page = fs.readFileSync(path.join(root, 'public/index.html'));
 
 // Cette interface exécute des commandes sur le serveur : elle n'écoute que sur
@@ -37,7 +39,7 @@ async function api(req, parts) {
   const [, , id, action, deployId] = parts;
   const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
   switch (route) {
-    case 'GET ': return { nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), projects: deployer.projects.map(view) };
+    case 'GET ': return { nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), updateAvailable: updater.available, projects: deployer.projects.map(view) };
     case 'POST ': {
       const p = deployer.add(await body(req));
       deployer.check(p.id);
@@ -83,6 +85,13 @@ async function settingsApi(req, action) {
     }
     case 'POST key': await settings.createKey(); return settings.view();
     case 'DELETE key': settings.removeKey(); return settings.view();
+    case 'GET update': await updater.check(true); return updater.view();
+    case 'POST update': {
+      const done = await updater.update();
+      // Sortie en erreur volontaire : le service a Restart=on-failure, systemd relance la nouvelle version.
+      setTimeout(() => process.exit(75), 500);
+      return done;
+    }
     case 'POST test': return settings.testGithub();
     default: throw Object.assign(new Error('Route inconnue.'), { status: 404 });
   }
@@ -132,7 +141,7 @@ function schedule() {
 }
 async function loop() {
   nextCheckAt = null;
-  await deployer.checkAll().catch((e) => console.error(e));
+  await Promise.all([deployer.checkAll(), updater.check()]).catch((e) => console.error(e));
   schedule();
 }
 

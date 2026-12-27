@@ -242,3 +242,65 @@ test('variables : modèle, valeurs masquées, conflit et sauvegarde', async () =
   assert.ok(!fs.existsSync(backup));
   assert.equal(fs.readFileSync(file, 'utf8'), 'X=1\n');
 });
+
+test('mise à jour de Vigie : essai, remplacement, version précédente gardée', async () => {
+  const src = path.join(tmp, 'vsrc'), app = path.join(tmp, 'vapp'), data = path.join(app, 'data'), port = 4496, b = `http://localhost:${port}`;
+  const files = fs.readdirSync('.').filter((f) => !['.git', 'data', 'node_modules', 'release.json', 'previous'].includes(f));
+  for (const dir of [src, app]) for (const f of files) fs.cpSync(f, path.join(dir, f), { recursive: true });
+  git(src, 'init', '-b', 'develop');
+  const commit = () => { git(src, 'add', '.'); git(src, 'commit', '-m', 'x'); return git(src, 'rev-parse', 'HEAD'); };
+  const v1 = commit();
+  fs.writeFileSync(path.join(app, 'release.json'), JSON.stringify({ repo: `file://${src}`, branch: 'develop', sha: v1 }));
+  const run = () => new Promise((ok) => {
+    const c = spawn('node', ['server.js'], { cwd: app, env: { ...process.env, PORT: port, INTERVAL: '1', DATA_DIR: data, INVOCATION_ID: 'test' } });
+    c.stdout.on('data', (d) => String(d).includes('http://') && ok(c));
+  });
+  const req = async (method, url, body) => {
+    const r = await fetch(b + url, { method, headers: { 'content-type': 'application/json', origin: b }, body: body && JSON.stringify(body) });
+    return { code: r.status, ...(await r.json()) };
+  };
+  const server1 = () => fs.readFileSync(path.join(app, 'server.js'), 'utf8');
+  let c = await run();
+  try {
+    assert.equal((await req('GET', '/api/settings/update')).available, false);
+    await req('POST', '/api/projects', { name: 'x', repo, dir: path.join(tmp, 'vx'), command: 'echo 1 >> ../vx.out; sleep 2' });
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal((await req('POST', '/api/settings/update')).code, 409, 'refusée pendant un déploiement');
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const good = server1();
+    fs.writeFileSync(path.join(src, 'server.js'), 'import "./absent.js";\n');
+    commit();
+    assert.equal((await req('GET', '/api/settings/update')).available, true);
+    const bad = await req('POST', '/api/settings/update');
+    assert.equal(bad.code, 422);
+    assert.match(bad.error, /absent\.js/);
+    assert.equal(server1(), good, 'rien remplacé');
+    assert.ok(!fs.existsSync(path.join(data, 'update')));
+
+    fs.writeFileSync(path.join(src, 'server.js'), good + '// v3\n');
+    fs.writeFileSync(path.join(src, 'nouveau.js'), '');
+    const v3 = commit();
+    const exit = new Promise((ok) => c.on('exit', ok));
+    assert.equal((await req('POST', '/api/settings/update')).sha, v3);
+    assert.equal(await exit, 75, 'sortie en erreur pour que systemd relance');
+    c = await run();
+    const v = await req('GET', '/api/settings/update');
+    assert.deepEqual([v.sha, v.available], [v3, false]);
+    assert.ok(server1().endsWith('// v3\n') && fs.existsSync(path.join(app, 'nouveau.js')));
+    assert.equal(fs.readFileSync(path.join(app, 'previous/server.js'), 'utf8'), good);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app, 'previous/release.json'))).sha, v1);
+    const { projects } = await req('GET', '/api/projects');
+    assert.deepEqual([projects.length, projects[0].enabled], [1, true]);
+    assert.equal(fs.readFileSync(path.join(tmp, 'vx.out'), 'utf8'), '1\n', "l'essai n'a rien déployé");
+  } finally { c.kill(); }
+});
+
+test('chaque fichier livré est connu des scripts', () => {
+  const files = git('.', 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter((f) => !f.startsWith('test/') && f !== '.gitignore');
+  const [inst, un] = ['install.sh', 'uninstall.sh'].map((f) => fs.readFileSync(f, 'utf8'));
+  for (const f of files) {
+    assert.ok(inst.includes(` ${f}`), `install.sh : ${f}`);
+    assert.ok(un.includes(`/opt/vigie/${f}`), `uninstall.sh : ${f}`);
+  }
+});

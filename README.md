@@ -18,9 +18,15 @@ Journal du service : `journalctl -u vigie -f`
 
 ## Mettre à jour
 
-Relance `bash install.sh` depuis la nouvelle version. Projets, réglages, journaux et clé SSH sont conservés.
+Dans « Réglages », « Mettre à jour Vigie » installe la dernière version de la branche d'où elle a été installée. Vigie la démarre d'abord à côté, sur une copie de ses données où tous les projets sont en pause. Si elle ne répond pas, rien n'est remplacé. Aucun déploiement ne part pendant ce temps.
 
-Relance aussi le script si tu changes de version de Node avec nvm : le service garde le chemin de celle utilisée à l'installation.
+Si la nouvelle version pose quand même problème, remets la précédente depuis le serveur :
+
+```bash
+bash /opt/vigie/previous/rollback.sh
+```
+
+Tu peux aussi relancer `bash install.sh` depuis un clone à jour. C'est nécessaire si le service systemd change, ou si tu changes de version de Node avec nvm : le service garde le chemin de celle utilisée à l'installation. Dans tous les cas, projets, réglages, journaux et clé SSH sont conservés.
 
 ## Désinstaller
 
@@ -60,7 +66,7 @@ Vigie écrit seulement le fichier : c'est l'application, ou Compose, qui le lit 
 - **Aucun retour arrière automatique.** Après un échec, le code du répertoire est déjà celui du nouveau commit.
 - **Les fichiers non suivis (`.env`, données) sont conservés.** Un fichier suivi modifié sur le serveur est signalé sur la carte et dans le journal, et le déploiement continue avec lui. Si la nouvelle version change ce même fichier, ou après un push forcé, Vigie s'arrête sans rien écraser.
 - **Un déploiement à la fois**, les autres attendent.
-- **Ne fais pas déployer Vigie par elle-même** : son redémarrage couperait le déploiement.
+- **N'ajoute pas Vigie à la liste des projets** : son redémarrage couperait le déploiement. Utilise le bouton de « Réglages ».
 - Tout push sur la branche suivie s'exécute sur le serveur, avec les droits de l'utilisateur du service.
 
 ## Réglages

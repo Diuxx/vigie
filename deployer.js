@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 
 const run = promisify(execFile);
 
-async function git(args, cwd) {
+export async function git(args, cwd) {
   try {
     const { stdout } = await run('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 5 * 60_000, maxBuffer: 16 * 1024 * 1024 });
     return stdout.trim();
@@ -58,6 +58,7 @@ export class Deployer {
     this.projects = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : [];
     this.queue = Promise.resolve();
     this.pending = new Set();
+    this.hold = false; // vrai pendant la mise à jour de Vigie : aucun déploiement ne démarre
     for (const p of this.projects) {
       const last = p.history[0];
       if (last?.status === 'running') Object.assign(last, { status: 'interrupted', endedAt: Date.now() });
@@ -150,7 +151,7 @@ export class Deployer {
     if (!p.deployedSha && !p.attemptedSha && local) p.deployedSha = local;
     this.save();
     // attemptedSha évite de relancer en boucle un commit dont le déploiement a échoué.
-    if (!error && p.enabled && remote !== p.deployedSha && remote !== p.attemptedSha) this.deploy(id, 'auto');
+    if (!error && !this.hold && p.enabled && remote !== p.deployedSha && remote !== p.attemptedSha) this.deploy(id, 'auto');
   }
 
   async checkAll() {
@@ -158,6 +159,7 @@ export class Deployer {
   }
 
   deploy(id, trigger) {
+    if (this.hold) throw Object.assign(new Error('Vigie se met à jour. Réessaie dans un instant.'), { status: 409 });
     this.assertIdle(id);
     const p = this.get(id);
     this.pending.add(id);

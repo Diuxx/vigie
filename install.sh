@@ -52,12 +52,28 @@ main() {
   step "Copie des fichiers dans $APP"
   sudo install -d -o "$user" -g "$group" "$APP" "$APP/public"
   if [ "$src" != "$APP" ]; then
-    for f in server.js deployer.js settings.js env.js package.json README.md public/index.html; do
+    # L'ancienne version reste dans previous/, pour rollback.sh.
+    if [ -f "$APP/release.json" ]; then
+      rm -rf /opt/vigie/previous
+      mkdir /opt/vigie/previous
+      cp -a "$APP"/*.js "$APP"/*.sh "$APP"/*.json "$APP/README.md" "$APP/public" /opt/vigie/previous/
+    fi
+    for f in server.js deployer.js settings.js env.js updater.js package.json README.md public/index.html; do
       sudo install -m 644 -o "$user" -g "$group" "$src/$f" "$APP/$f"
     done
-    for f in install.sh uninstall.sh; do
+    for f in install.sh uninstall.sh rollback.sh; do
       sudo install -m 755 -o "$user" -g "$group" "$src/$f" "$APP/$f"
     done
+    # Version et origine, pour le bouton « Mettre à jour Vigie ».
+    if git -C "$src" rev-parse HEAD >/dev/null 2>&1 && git -C "$src" remote get-url origin >/dev/null 2>&1; then
+      node -e '
+        const [file, sha, repo, branch] = process.argv.slice(1);
+        require("fs").writeFileSync(file, JSON.stringify({ repo, branch, sha }, null, 2));' \
+        "$APP/release.json" "$(git -C "$src" rev-parse HEAD)" "$(git -C "$src" remote get-url origin)" \
+        "$(git -C "$src" symbolic-ref --short -q HEAD || echo develop)"
+    else
+      rm -f /opt/vigie/release.json
+    fi
   fi
 
   # PORT et INTERVAL, s'ils sont donnés, remplacent les réglages enregistrés par l'application.

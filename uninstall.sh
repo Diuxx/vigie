@@ -32,9 +32,10 @@ main() {
   # Seulement les fichiers de Vigie : un projet a pu être placé dans ce dossier.
   step "Suppression des fichiers de Vigie"
   cd /
-  sudo rm -f /opt/vigie/server.js /opt/vigie/deployer.js /opt/vigie/settings.js /opt/vigie/env.js /opt/vigie/package.json /opt/vigie/README.md \
+  sudo rm -f /opt/vigie/server.js /opt/vigie/deployer.js /opt/vigie/settings.js /opt/vigie/env.js /opt/vigie/updater.js /opt/vigie/rollback.sh /opt/vigie/release.json /opt/vigie/package.json /opt/vigie/README.md \
     /opt/vigie/install.sh /opt/vigie/uninstall.sh /opt/vigie/vigie.service /opt/vigie/.gitignore \
     /opt/vigie/public/index.html /opt/vigie/test/vigie.test.js
+  sudo rm -rf /opt/vigie/previous /opt/vigie/data/update
   if [ -n "$purge" ]; then
     sudo rm -f /opt/vigie/data/projects.json /opt/vigie/data/projects.json.tmp \
       /opt/vigie/data/settings.json /opt/vigie/data/settings.json.tmp \
