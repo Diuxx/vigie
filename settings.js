@@ -27,6 +27,8 @@ export class Settings {
       timeoutMin: 30,
       historySize: 20,
       paused: false, // surveillance arrêtée : plus aucune vérification automatique
+      nightFrom: '', // pause de nuit, « HH:MM » à l'heure du serveur ; vide : aucune
+      nightTo: '',
       ...(fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : {}),
     };
     this.initialSsh = process.env.GIT_SSH_COMMAND;
@@ -49,7 +51,26 @@ export class Settings {
       if (typeof input.paused !== 'boolean') fail(400, 'La surveillance doit être arrêtée ou active.');
       next.paused = input.paused;
     }
+    for (const k of ['nightFrom', 'nightTo']) {
+      if (input[k] === undefined) continue;
+      next[k] = String(input[k]).trim();
+      if (!/^(([01]\d|2[0-3]):[0-5]\d)?$/.test(next[k])) fail(400, 'Heure invalide (attendu : 23:00).');
+    }
+    if (!next.nightFrom !== !next.nightTo) fail(400, 'Indique les deux heures de la pause de nuit, ou aucune.');
+    if (next.nightFrom && next.nightFrom === next.nightTo) fail(400, 'Le début et la fin de la pause de nuit doivent être différents.');
     return next;
+  }
+
+  // Fin de la pause de nuit si t est dedans, sinon null.
+  nightEnd(t = Date.now()) {
+    const { nightFrom: from, nightTo: to } = this.values;
+    if (!from) return null;
+    const end = new Date(t);
+    const at = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
+    if (from < to ? at < from || at >= to : at < from && at >= to) return null;
+    end.setHours(...to.split(':').map(Number), 0, 0);
+    if (end <= t) end.setDate(end.getDate() + 1);
+    return end.getTime();
   }
 
   save(values) {
@@ -91,5 +112,5 @@ export class Settings {
     return { ok, message: ok ? `Connecté à GitHub : ${out.match(/Hi ([^!]+)!/)?.[1] ?? 'accès accepté'}.` : out.trim().split('\n').pop() };
   }
 
-  view() { return { ...this.values, publicKey: this.publicKey() }; }
+  view() { return { ...this.values, serverTime: new Date().toTimeString().slice(0, 5), publicKey: this.publicKey() }; }
 }

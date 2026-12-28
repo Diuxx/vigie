@@ -120,6 +120,40 @@ test('surveillance arrêtée : aucune vérification, même après redémarrage ;
   await until(id, (p) => p.deployedSha === sha);
 });
 
+test('pause de nuit : calcul de la fin, passage de minuit compris', async () => {
+  const { Settings } = await import('../settings.js');
+  const s = new Settings(path.join(tmp, 'data-nuit'));
+  const at = (d, h, m = 0) => new Date(2026, 5, d, h, m).getTime();
+  assert.equal(s.nightEnd(at(10, 3)), null, 'désactivée par défaut');
+  s.values = s.check({ nightFrom: '23:00', nightTo: '08:00' });
+  assert.deepEqual([at(10, 22, 59), at(10, 23), at(11, 3), at(11, 8)].map((t) => s.nightEnd(t)), [null, at(11, 8), at(11, 8), null]);
+  s.values = s.check({ nightFrom: '01:00', nightTo: '07:30' });
+  assert.deepEqual([at(10, 0, 59), at(10, 1), at(10, 7, 30), at(10, 23)].map((t) => s.nightEnd(t)), [null, at(10, 7, 30), null, null]);
+  for (const bad of [{ nightFrom: '24:00' }, { nightTo: '' }, { nightFrom: '07:30' }]) assert.throws(() => s.check(bad), { status: 400 });
+});
+
+test('pause de nuit : rien ne part, même après redémarrage ; « Reprendre » la lève', async () => {
+  const put = async (data) => assert.equal((await fetch(`${base}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify(data) })).status, 200);
+  const hour = (shift) => new Date(Date.now() + shift * 3600_000).toTimeString().slice(0, 5);
+  const { id } = await add('nuit');
+  await until(id, (p) => p.deployedSha);
+  await put({ nightFrom: hour(-1), nightTo: hour(1) });
+  await new Promise((r) => setTimeout(r, 500)); // laisse finir une vérification déjà partie
+  const { checkedAt } = await get(id);
+  const sha = push('v7');
+  await stop(); await start();
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal((await get(id)).checkedAt, checkedAt);
+  const { nightUntil, nextCheckIn } = await api('GET');
+  assert.ok(nightUntil > Date.now() && nextCheckIn > 3000_000, `reprise à la fin de la nuit : ${nextCheckIn}`);
+  await put({ paused: false });
+  await until(id, (p) => p.deployedSha === sha);
+  const sha2 = push('v8');
+  await until(id, (p) => p.deployedSha === sha2); // la surveillance continue, pas une seule vérification
+  assert.equal((await api('GET')).nightUntil, null);
+  await put({ nightFrom: '', nightTo: '' });
+});
+
 test('retirer un projet laisse le répertoire', async () => {
   const { id } = await add('h');
   await until(id, (p) => p.deployedSha);

@@ -65,6 +65,8 @@ Vigie écrit seulement le fichier : c'est l'application, ou Compose, qui le lit 
 
 Le bouton pause de l'accueil arrête toute vérification automatique, y compris la recherche d'une nouvelle version de Vigie. L'arrêt est conservé au redémarrage. Un déploiement en cours se termine, et les actions manuelles (« Déployer », ajout d'un projet…) restent possibles. À la reprise, Vigie vérifie tout de suite tous les projets actifs.
 
+« Réglages » permet aussi une pause de nuit automatique, par exemple de 23:00 à 08:00, à l'heure du serveur. « Reprendre » l'interrompt jusqu'à la nuit suivante, ou jusqu'au redémarrage de Vigie.
+
 ## Ce qu'il faut savoir
 
 - **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.
@@ -77,7 +79,7 @@ Le bouton pause de l'accueil arrête toute vérification automatique, y compris 
 
 ## Réglages
 
-Tout se règle dans l'application : port, intervalle, branche et durée par défaut, historique, clé SSH. Si le port choisi empêche Vigie de redémarrer, change-le depuis le serveur :
+Tout se règle dans l'application : port, intervalle, pause de nuit, branche et durée par défaut, historique, clé SSH. Si le port choisi empêche Vigie de redémarrer, change-le depuis le serveur :
 
 ```bash
 PORT=4500 bash /opt/vigie/install.sh

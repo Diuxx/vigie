@@ -88,7 +88,7 @@ setInterval(() => {
 }, 1000);
 
 /* --- État d'un projet --- */
-let projects = [], nextCheckAt = null, updateAvailable = false, paused = false, loaded = false, failures = 0, moved = false;
+let projects = [], nextCheckAt = null, updateAvailable = false, paused = false, nightUntil = null, loaded = false, failures = 0, moved = false;
 
 function state(p) {
   const last = p.history[0];
@@ -167,6 +167,7 @@ const themeButton = (extra) => {
 };
 const go = (hash) => { location.hash = hash; };
 
+const stopped = () => paused || !!nightUntil;
 function heroText(list) {
   const by = (key) => list.filter((p) => state(p).key === key);
   const failed = by('failed'), unreachable = by('unreachable'), running = by('running');
@@ -174,16 +175,17 @@ function heroText(list) {
   if (failed.length) return {
     owl: 'fail',
     title: failed.length > 1 ? `${failed.length} projets ont échoué` : `${failed[0].name} a échoué`,
-    text: [paused ? 'La surveillance est arrêtée.' : 'Vigie réessaiera au prochain commit.'],
+    text: [stopped() ? 'La surveillance est arrêtée.' : 'Vigie réessaiera au prochain commit.'],
   };
   if (unreachable.length) return {
     owl: 'fail',
     title: unreachable.length > 1 ? `${unreachable.length} projets sont inaccessibles` : `${unreachable[0].name} est inaccessible`,
-    text: [paused ? 'La surveillance est arrêtée.' : 'Vigie réessaie à chaque vérification.'],
+    text: [stopped() ? 'La surveillance est arrêtée.' : 'Vigie réessaie à chaque vérification.'],
   };
   const deploying = running.filter((p) => p.history[0]?.status === 'running');
   if (deploying.length) return { owl: 'run', title: `${deploying[0].name} se déploie`, text: [live('since', deploying[0].history[0].startedAt)] };
   if (paused) return { owl: 'pause', title: 'Surveillance arrêtée', text: ['Aucune requête automatique vers GitHub.'], resume: true };
+  if (nightUntil) return { owl: 'pause', title: 'Pause de nuit', text: [`Reprise à ${new Date(nightUntil).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`], resume: true };
   if (running.length) return { owl: 'run', title: 'Vérification en cours', text: ['Vigie interroge GitHub.'] };
   if (list.every((p) => !p.enabled)) return { owl: 'pause', title: 'Tout est en pause', text: ['Aucune vérification automatique.'] };
   const count = live('next', '');
@@ -230,7 +232,7 @@ function projectRow(p) {
 
 function drawHome() {
   const key = projects.map(({ checkedAt, ...p }) => p);
-  once('home', [key, updateAvailable, paused, new Date(now()).toDateString()], () => {
+  once('home', [key, updateAvailable, paused, nightUntil, new Date(now()).toDateString()], () => {
     const list = sorted(), hero = heroText(list);
     const settings = updateAvailable
       ? el('a', { className: 'pill with-icon news', href: '#/reglages' }, icon('settings'), 'Nouvelle version')
@@ -238,7 +240,7 @@ function drawHome() {
     mount(
       el('header', { className: 'header' }, el('div', { className: 'brand', textContent: 'Vigie' }),
         el('div', { className: 'header-actions' }, themeButton('wide-only'), circle('Ajouter un projet', 'plus', () => go('#/ajouter'), 'phone-only'),
-          list.length > 0 && circle(paused ? 'Reprendre la surveillance' : 'Arrêter la surveillance', paused ? 'play' : 'pause', () => setPaused(!paused)), settings)),
+          list.length > 0 && circle(stopped() ? 'Reprendre la surveillance' : 'Arrêter la surveillance', stopped() ? 'play' : 'pause', () => setPaused(!stopped())), settings)),
       el('main', { className: 'home' },
         el('section', { className: `hero ${hero.resume ? 'away' : ''}` },
           el('img', { src: `/owl-${hero.owl}.svg`, alt: '' }),
@@ -248,7 +250,7 @@ function drawHome() {
         el('section', { className: 'list', ariaLabel: 'Projets' },
           list.map(projectRow),
           el('a', { className: 'pill quiet with-icon add', href: '#/ajouter' }, icon('plus'), 'Ajouter un projet'),
-          list.length > 0 && !paused && el('button', { className: 'pill check-phone', textContent: 'Vérifier maintenant', onclick: checkAll }))));
+          list.length > 0 && !stopped() && el('button', { className: 'pill check-phone', textContent: 'Vérifier maintenant', onclick: checkAll }))));
   });
 }
 
@@ -487,6 +489,8 @@ async function drawSettings() {
   const github = el('section', { className: 'panel stack' });
   const general = form([
     pair(number('Vérifier GitHub toutes les (secondes)', 'interval', s.interval, 10, 86400), number("Port de l'interface", 'port', s.port, 1024, 65535)),
+    pair(field('Pause de nuit, début', 'nightFrom', s.nightFrom, { type: 'time', required: false }, `Heure du serveur : ${s.serverTime}. Laisse les deux vides pour surveiller en continu.`),
+      field('Pause de nuit, fin', 'nightTo', s.nightTo, { type: 'time', required: false })),
     pair(field('Branche proposée par défaut', 'branch', s.branch), number('Durée maximale par défaut (minutes)', 'timeoutMin', s.timeoutMin, 1, 720)),
     number('Déploiements gardés par projet', 'historySize', s.historySize, 1, 200, 'Les journaux plus anciens sont supprimés au déploiement suivant.'),
   ], async (data) => {
@@ -584,6 +588,7 @@ async function refresh() {
   nextCheckAt = out.nextCheckIn === null ? null : Date.now() + out.nextCheckIn;
   updateAvailable = !!out.updateAvailable;
   paused = !!out.paused;
+  nightUntil = out.nightUntil ?? null;
   if (failures) { failures = 0; toast(''); if (route.view === 'home') drawn = {}; }
   loaded = true;
   await draw();

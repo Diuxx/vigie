@@ -47,7 +47,7 @@ async function api(req, parts) {
   const [, , id, action, deployId] = parts;
   const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
   switch (route) {
-    case 'GET ': return { now: Date.now(), nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), paused: settings.values.paused, updateAvailable: updater.available, projects: deployer.projects.map(view) };
+    case 'GET ': return { now: Date.now(), nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), paused: settings.values.paused, nightUntil: nightUntil(), updateAvailable: updater.available, projects: deployer.projects.map(view) };
     case 'POST ': {
       const p = deployer.add(await body(req));
       deployer.check(p.id);
@@ -79,8 +79,9 @@ async function settingsApi(req, action) {
   switch (`${req.method} ${action ?? ''}`) {
     case 'GET ': return settings.view();
     case 'PUT ': {
-      const next = settings.check(await body(req));
-      const { port, interval, paused } = settings.values;
+      const input = await body(req);
+      const next = settings.check(input);
+      const { port, interval, paused, nightFrom, nightTo } = settings.values;
       // Le nouveau port est ouvert avant de fermer l'ancien : s'il est pris, rien ne change.
       if (next.port !== port) {
         const old = server;
@@ -88,8 +89,13 @@ async function settingsApi(req, action) {
         setTimeout(() => { old.close(); old.closeAllConnections(); }, 500);
       }
       settings.save(next);
-      if (paused && !next.paused) loop(); // reprise : on rattrape tout de suite les commits manqués
-      else if (next.interval !== interval || next.paused !== paused) schedule();
+      const nightChanged = next.nightFrom !== nightFrom || next.nightTo !== nightTo;
+      if (nightChanged) awakeUntil = 0;
+      if (input.paused === false && (paused || nightUntil())) {
+        // Reprise demandée : on rattrape tout de suite les commits manqués, même pendant la pause de nuit.
+        awakeUntil = settings.nightEnd() ?? 0;
+        loop();
+      } else if (next.interval !== interval || next.paused !== paused || nightChanged) schedule();
       return settings.view();
     }
     case 'POST key': await settings.createKey(); return settings.view();
@@ -145,13 +151,20 @@ function listen(port) {
 
 let timer;
 let nextCheckAt = null; // null pendant une vérification, ou si la surveillance est arrêtée
+let awakeUntil = 0; // fin de la pause de nuit que l'utilisateur a interrompue
+function nightUntil(t = Date.now()) {
+  const end = settings.nightEnd(t);
+  return end > awakeUntil ? end : null;
+}
 function schedule() {
   clearTimeout(timer);
   nextCheckAt = null;
   if (settings.values.paused) return;
-  nextCheckAt = Date.now() + settings.values.interval * 1000;
-  timer = setTimeout(loop, settings.values.interval * 1000);
+  const next = Date.now() + settings.values.interval * 1000;
+  nextCheckAt = nightUntil() ?? nightUntil(next) ?? next;
+  timer = setTimeout(wake, nextCheckAt - Date.now());
 }
+const wake = () => settings.values.paused || nightUntil() ? schedule() : loop();
 async function loop() {
   nextCheckAt = null;
   await Promise.all([deployer.checkAll(), updater.check()]).catch((e) => console.error(e));
@@ -159,4 +172,4 @@ async function loop() {
 }
 
 let server = await listen(settings.values.port);
-if (!settings.values.paused) loop();
+wake();
