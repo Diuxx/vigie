@@ -88,7 +88,7 @@ setInterval(() => {
 }, 1000);
 
 /* --- État d'un projet --- */
-let projects = [], nextCheckAt = null, updateAvailable = false, loaded = false, failures = 0, moved = false;
+let projects = [], nextCheckAt = null, updateAvailable = false, paused = false, loaded = false, failures = 0, moved = false;
 
 function state(p) {
   const last = p.history[0];
@@ -174,15 +174,16 @@ function heroText(list) {
   if (failed.length) return {
     owl: 'fail',
     title: failed.length > 1 ? `${failed.length} projets ont échoué` : `${failed[0].name} a échoué`,
-    text: ['Vigie réessaiera au prochain commit.'],
+    text: [paused ? 'La surveillance est arrêtée.' : 'Vigie réessaiera au prochain commit.'],
   };
   if (unreachable.length) return {
     owl: 'fail',
     title: unreachable.length > 1 ? `${unreachable.length} projets sont inaccessibles` : `${unreachable[0].name} est inaccessible`,
-    text: ['Vigie réessaie à chaque vérification.'],
+    text: [paused ? 'La surveillance est arrêtée.' : 'Vigie réessaie à chaque vérification.'],
   };
   const deploying = running.filter((p) => p.history[0]?.status === 'running');
   if (deploying.length) return { owl: 'run', title: `${deploying[0].name} se déploie`, text: [live('since', deploying[0].history[0].startedAt)] };
+  if (paused) return { owl: 'pause', title: 'Surveillance arrêtée', text: ['Aucune requête automatique vers GitHub.'], resume: true };
   if (running.length) return { owl: 'run', title: 'Vérification en cours', text: ['Vigie interroge GitHub.'] };
   if (list.every((p) => !p.enabled)) return { owl: 'pause', title: 'Tout est en pause', text: ['Aucune vérification automatique.'] };
   const count = live('next', '');
@@ -190,6 +191,7 @@ function heroText(list) {
   return { owl: 'veille', title: 'Tout est à jour', text: ['Prochaine vérification dans ', count], check: true };
 }
 const checkAll = () => attempt(() => Promise.all(projects.filter((p) => p.enabled).map((p) => api('POST', `/${p.id}/check`))));
+const setPaused = (value) => attempt(() => call('PUT', '/api/settings', { paused: value }));
 
 function projectState(p, s) {
   const last = p.history[0];
@@ -228,23 +230,25 @@ function projectRow(p) {
 
 function drawHome() {
   const key = projects.map(({ checkedAt, ...p }) => p);
-  once('home', [key, updateAvailable, new Date(now()).toDateString()], () => {
+  once('home', [key, updateAvailable, paused, new Date(now()).toDateString()], () => {
     const list = sorted(), hero = heroText(list);
     const settings = updateAvailable
       ? el('a', { className: 'pill with-icon news', href: '#/reglages' }, icon('settings'), 'Nouvelle version')
       : circle('Réglages', 'settings', () => go('#/reglages'));
     mount(
       el('header', { className: 'header' }, el('div', { className: 'brand', textContent: 'Vigie' }),
-        el('div', { className: 'header-actions' }, themeButton('wide-only'), circle('Ajouter un projet', 'plus', () => go('#/ajouter'), 'phone-only'), settings)),
+        el('div', { className: 'header-actions' }, themeButton('wide-only'), circle('Ajouter un projet', 'plus', () => go('#/ajouter'), 'phone-only'),
+          list.length > 0 && circle(paused ? 'Reprendre la surveillance' : 'Arrêter la surveillance', paused ? 'play' : 'pause', () => setPaused(!paused)), settings)),
       el('main', { className: 'home' },
-        el('section', { className: 'hero' },
+        el('section', { className: `hero ${hero.resume ? 'away' : ''}` },
           el('img', { src: `/owl-${hero.owl}.svg`, alt: '' }),
           el('div', {}, el('h1', { textContent: hero.title }), el('p', {}, hero.text)),
-          hero.check && el('button', { className: 'pill', textContent: 'Vérifier maintenant', onclick: checkAll })),
+          hero.check && el('button', { className: 'pill', textContent: 'Vérifier maintenant', onclick: checkAll }),
+          hero.resume && el('button', { className: 'pill', textContent: 'Reprendre', onclick: () => setPaused(false) })),
         el('section', { className: 'list', ariaLabel: 'Projets' },
           list.map(projectRow),
           el('a', { className: 'pill quiet with-icon add', href: '#/ajouter' }, icon('plus'), 'Ajouter un projet'),
-          list.length > 0 && el('button', { className: 'pill check-phone', textContent: 'Vérifier maintenant', onclick: checkAll }))));
+          list.length > 0 && !paused && el('button', { className: 'pill check-phone', textContent: 'Vérifier maintenant', onclick: checkAll }))));
   });
 }
 
@@ -579,6 +583,7 @@ async function refresh() {
   skew = out.now - Date.now();
   nextCheckAt = out.nextCheckIn === null ? null : Date.now() + out.nextCheckIn;
   updateAvailable = !!out.updateAvailable;
+  paused = !!out.paused;
   if (failures) { failures = 0; toast(''); if (route.view === 'home') drawn = {}; }
   loaded = true;
   await draw();

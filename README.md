@@ -61,6 +61,10 @@ L'onglet « Variables » d'un projet crée son `.env` à partir de `.env.example
 
 Vigie écrit seulement le fichier : c'est l'application, ou Compose, qui le lit au déploiement suivant. La version remplacée est gardée en clair dans `data/env/<id du projet>.bak`, lisible par ton seul utilisateur.
 
+## Arrêter la surveillance
+
+Le bouton pause de l'accueil arrête toute vérification automatique, y compris la recherche d'une nouvelle version de Vigie. L'arrêt est conservé au redémarrage. Un déploiement en cours se termine, et les actions manuelles (« Déployer », ajout d'un projet…) restent possibles. À la reprise, Vigie vérifie tout de suite tous les projets actifs.
+
 ## Ce qu'il faut savoir
 
 - **La commande doit se terminer.** `docker compose up -d --build` convient, `npm start` non. Un processus lancé avec `&` ne serait plus suivi.

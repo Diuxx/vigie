@@ -101,6 +101,25 @@ test('en pause : rien ne part ; reprise : ça déploie', async () => {
   await until(id, (p) => p.deployedSha === sha);
 });
 
+test('surveillance arrêtée : aucune vérification, même après redémarrage ; reprise : ça rattrape', async () => {
+  const setPaused = async (paused) => (await fetch(`${base}/api/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ paused }) })).status;
+  const { id } = await add('stop');
+  await until(id, (p) => p.deployedSha);
+  assert.equal(await setPaused('oui'), 400);
+  assert.equal(await setPaused(true), 200);
+  await new Promise((r) => setTimeout(r, 500)); // laisse finir une vérification déjà partie
+  const { checkedAt } = await get(id);
+  const sha = push('v6');
+  await new Promise((r) => setTimeout(r, 2000));
+  await stop(); await start();
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal((await get(id)).checkedAt, checkedAt);
+  const { paused, nextCheckIn } = await api('GET');
+  assert.deepEqual([paused, nextCheckIn], [true, null]);
+  assert.equal(await setPaused(false), 200);
+  await until(id, (p) => p.deployedSha === sha);
+});
+
 test('retirer un projet laisse le répertoire', async () => {
   const { id } = await add('h');
   await until(id, (p) => p.deployedSha);

@@ -26,6 +26,7 @@ export class Settings {
       branch: 'develop',
       timeoutMin: 30,
       historySize: 20,
+      paused: false, // surveillance arrêtée : plus aucune vérification automatique
       ...(fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : {}),
     };
     this.initialSsh = process.env.GIT_SSH_COMMAND;
@@ -43,6 +44,10 @@ export class Settings {
     if (input.branch !== undefined) {
       next.branch = String(input.branch).trim();
       if (!/^\w[\w./-]*$/.test(next.branch) || next.branch.includes('..')) fail(400, 'Nom de branche invalide.');
+    }
+    if (input.paused !== undefined) {
+      if (typeof input.paused !== 'boolean') fail(400, 'La surveillance doit être arrêtée ou active.');
+      next.paused = input.paused;
     }
     return next;
   }

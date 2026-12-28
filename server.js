@@ -47,7 +47,7 @@ async function api(req, parts) {
   const [, , id, action, deployId] = parts;
   const route = `${req.method} ${id ? ':id' : ''}${action ? `/${action}` : ''}`;
   switch (route) {
-    case 'GET ': return { now: Date.now(), nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), updateAvailable: updater.available, projects: deployer.projects.map(view) };
+    case 'GET ': return { now: Date.now(), nextCheckIn: nextCheckAt && Math.max(0, nextCheckAt - Date.now()), paused: settings.values.paused, updateAvailable: updater.available, projects: deployer.projects.map(view) };
     case 'POST ': {
       const p = deployer.add(await body(req));
       deployer.check(p.id);
@@ -80,7 +80,7 @@ async function settingsApi(req, action) {
     case 'GET ': return settings.view();
     case 'PUT ': {
       const next = settings.check(await body(req));
-      const { port, interval } = settings.values;
+      const { port, interval, paused } = settings.values;
       // Le nouveau port est ouvert avant de fermer l'ancien : s'il est pris, rien ne change.
       if (next.port !== port) {
         const old = server;
@@ -88,7 +88,8 @@ async function settingsApi(req, action) {
         setTimeout(() => { old.close(); old.closeAllConnections(); }, 500);
       }
       settings.save(next);
-      if (next.interval !== interval) schedule();
+      if (paused && !next.paused) loop(); // reprise : on rattrape tout de suite les commits manqués
+      else if (next.interval !== interval || next.paused !== paused) schedule();
       return settings.view();
     }
     case 'POST key': await settings.createKey(); return settings.view();
@@ -143,9 +144,11 @@ function listen(port) {
 }
 
 let timer;
-let nextCheckAt = null; // null pendant une vérification
+let nextCheckAt = null; // null pendant une vérification, ou si la surveillance est arrêtée
 function schedule() {
   clearTimeout(timer);
+  nextCheckAt = null;
+  if (settings.values.paused) return;
   nextCheckAt = Date.now() + settings.values.interval * 1000;
   timer = setTimeout(loop, settings.values.interval * 1000);
 }
@@ -156,4 +159,4 @@ async function loop() {
 }
 
 let server = await listen(settings.values.port);
-loop();
+if (!settings.values.paused) loop();
