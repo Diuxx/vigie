@@ -16,6 +16,14 @@ export async function git(args, cwd) {
   }
 }
 
+// Une fusion GitHub s'appelle « Merge pull request #12 from… » : le titre de la PR, plus parlant, est la première ligne du corps.
+async function commitTitle(dir) {
+  const [subject, ...body] = (await git(['log', '-1', '--format=%s%n%b'], dir)).split('\n');
+  const pr = subject.match(/^Merge pull request (#\d+) from /)?.[1];
+  const title = body.find((l) => l.trim())?.trim();
+  return pr && title ? `${title} (${pr})` : subject;
+}
+
 // git@github.com:moi/app.git et https://github.com/moi/app désignent le même dépôt.
 const sameRepo = (a, b) => {
   const norm = (u) => u.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(':', '/')
@@ -180,7 +188,7 @@ export class Deployer {
       if (!head || head !== p.remoteSha)
         throw Object.assign(new Error(`Le répertoire ${p.dir} n'est pas à la version de GitHub (${p.remoteSha?.slice(0, 7) ?? 'inconnue'}). Fais d'abord un git pull, ou clique sur « Déployer ».`), { status: 409 });
       const now = Date.now();
-      const d = { id: randomUUID(), trigger: 'mark', status: 'manual', sha: head, message: await git(['log', '-1', '--format=%s'], p.dir), startedAt: now, endedAt: now };
+      const d = { id: randomUUID(), trigger: 'mark', status: 'manual', sha: head, message: await commitTitle(p.dir), startedAt: now, endedAt: now };
       fs.writeFileSync(this.logPath(d.id), 'Déploiement fait à la main : aucune commande lancée par Vigie.\n', { mode: 0o600 });
       this.#record(p, d);
       p.deployedSha = p.attemptedSha = head;
@@ -203,7 +211,7 @@ export class Deployer {
     try {
       d.sha = await this.#sync(p, d, log);
       p.attemptedSha = p.remoteSha = d.sha;
-      d.message = await git(['log', '-1', '--format=%s'], p.dir);
+      d.message = await commitTitle(p.dir);
       this.save();
       log(`→ Version ${d.sha.slice(0, 7)} : ${d.message}\n\n$ ${p.command}`);
       await this.#command(p, d, fd);

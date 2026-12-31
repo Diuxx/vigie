@@ -265,6 +265,15 @@ test('déployé à la main : accepté si le code en place est celui de GitHub', 
   await until(id, (x) => x.history[0].sha === sha && x.history[0].status === 'failed');
 });
 
+test("une fusion GitHub porte le titre de sa PR", async () => {
+  const { id } = await add('fusion');
+  await until(id, (p) => p.deployedSha);
+  git(work, 'commit', '--allow-empty', '-m', 'Merge pull request #12 from moi/branche', '-m', 'Ajoute la recherche');
+  git(work, 'push', 'origin', 'develop');
+  const sha = git(work, 'rev-parse', 'HEAD');
+  assert.equal((await until(id, (p) => p.deployedSha === sha)).history[0].message, 'Ajoute la recherche (#12)');
+});
+
 test('variables : modèle, valeurs masquées, conflit et sauvegarde', async () => {
   fs.writeFileSync(path.join(work, '.env.example'), '# modèle\nPORT=3000\nSECRET=CHANGE_ME\n');
   fs.writeFileSync(path.join(work, '.gitignore'), '.env\n');
@@ -359,7 +368,7 @@ test('chaque fichier livré est connu des scripts', () => {
 });
 
 test("l'interface sert ses fichiers, et rien d'autre", async () => {
-  for (const [f, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/owl-fail.svg', 'image/svg'], ['/sw.js', 'text/javascript'], ['/offline.html', 'text/html'], ['/fonts/hanken-grotesk-latin-wght-normal.woff2', 'font/woff2']]) {
+  for (const [f, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/nicolabz/components.css', 'text/css'], ['/nicolabz/icons.svg', 'image/svg'], ['/owl-fail.svg', 'image/svg'], ['/sw.js', 'text/javascript'], ['/offline.html', 'text/html'], ['/fonts/hanken-grotesk-latin-wght-normal.woff2', 'font/woff2']]) {
     const r = await fetch(base + f);
     assert.equal(r.status, 200, f);
     assert.ok(r.headers.get('content-type').startsWith(type), f);

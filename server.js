@@ -128,7 +128,8 @@ async function handle(req, res) {
     res.writeHead(200, {
       'content-type': asset.type,
       'cache-control': 'no-cache',
-      'content-security-policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      // data: pour les icônes des alertes, dessinées dans la feuille de style du design system.
+      'content-security-policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     });
     res.end(asset.body);
   } catch (e) {
