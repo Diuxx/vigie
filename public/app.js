@@ -1,4 +1,6 @@
 // Interface de Vigie. Les vues sont choisies par l'adresse (#/projet/<id>/journal…).
+import { createOffice } from '/office.js';
+
 const $ = (s, root = document) => root.querySelector(s);
 const page = $('#page');
 
@@ -175,13 +177,13 @@ for (const [name, key] of [['moon', 'themeMoon'], ['sun', 'themeSun']]) { const 
 window.nicolabzTheme.initializeToggle(themeButton);
 
 // Page encadrée du design system : marque à gauche, commandes en haut à droite, contenu centré.
-function mountPage({ narrow = false, controls = [] }, ...content) {
+function mountPage({ narrow = false, cls = '', controls = [] }, ...content) {
   const settings = round('Réglages', 'sliders-horizontal', '#/reglages', 'a');
   if (route.view === 'settings') settings.setAttribute('aria-current', 'page');
   mount(el('a', { className: 'brand', href: '#/', textContent: 'Vigie' }),
     el('div', { className: 'nz-workspace-controls' }, controls, themeButton,
       updateAvailable && route.view === 'home' ? el('a', { className: 'nz-button nz-button-primary', href: '#/reglages' }, icon('download'), 'Mettre à jour') : settings),
-    el('main', { className: `nz-workspace-page-content ${narrow ? 'nz-workspace-page-narrow' : ''}` }, content));
+    el('main', { className: `nz-workspace-page-content ${narrow ? 'nz-workspace-page-narrow' : ''} ${cls}` }, content));
 }
 const pageTitle = (title, ...actions) => el('header', { className: 'nz-workspace-heading page-title' },
   round('Retour aux projets', 'arrow-left', '#/', 'a'), el('div', { className: 'grow' }, title), actions);
@@ -238,48 +240,124 @@ function projectRow(p) {
   return el('li', {}, row);
 }
 
-function troubleCard(p) {
-  const s = state(p), last = p.history[0], href = `#/projet/${p.id}/journal`;
+function troubleLog(p, s) {
   const log = el('pre', { className: 'nz-log', textContent: p.checkError ?? '' });
   if (s.key === 'failed') {
     log.hidden = true;
-    getLog(p, last).then((t) => { log.textContent = excerpt(t); log.hidden = !log.textContent; }, () => {});
+    getLog(p, p.history[0]).then((t) => { log.textContent = excerpt(t); log.hidden = !log.textContent; }, () => {});
   }
+  return log;
+}
+const deployButton = (p, kind, label) => button(kind, label, () => attempt(() => api('POST', `/${p.id}/deploy`)));
+const markButton = (p) => button('ghost', 'Déployé à la main', () => attempt(() => api('POST', `/${p.id}/mark`)));
+const checkButton = (p) => button('primary', 'Vérifier', () => attempt(() => api('POST', `/${p.id}/check`)));
+
+function troubleCard(p) {
+  const s = state(p), href = `#/projet/${p.id}/journal`;
   return el('article', { className: 'nz-panel trouble' },
     el('div', { className: 'top' },
       el('div', { className: 'grow' }, el('h2', {}, el('a', { href, textContent: p.name })), el('div', { className: 'secondary', textContent: projectMessage(p) })),
       badge(s.label, s.tone), projectTime(p, s)),
     projectNotes(p),
-    log,
+    troubleLog(p, s),
     el('div', { className: 'actions' }, s.key === 'failed' ? [
-      button('primary', 'Relancer', () => attempt(() => api('POST', `/${p.id}/deploy`))),
+      deployButton(p, 'primary', 'Relancer'),
       linkButton('secondary', 'Voir le journal', href),
-      button('ghost', 'Déployé à la main', () => attempt(() => api('POST', `/${p.id}/mark`))),
+      markButton(p),
     ] : [
-      button('primary', 'Vérifier', () => attempt(() => api('POST', `/${p.id}/check`))),
+      checkButton(p),
       linkButton('secondary', 'Voir les réglages', `#/projet/${p.id}/reglages`),
     ]));
 }
 
 function heroSection({ owl, title, text }, action) {
-  return el('section', { className: 'hero' }, el('img', { src: `/owl-${owl}.svg`, alt: '' }),
+  return el('section', { className: 'hero' }, owl && el('img', { src: `/owl-${owl}.svg`, alt: '' }),
     el('div', {}, el('h1', { textContent: title }), el('p', {}, text)), action);
 }
 
+/* --- Accueil : open space par défaut, ou liste --- */
+const VIEW_KEY = 'vigie-accueil';
+let homeView = 'office';
+try { if (localStorage.getItem(VIEW_KEY) === 'list') homeView = 'list'; } catch { /* stockage refusé : vue par défaut */ }
+function switchView() {
+  homeView = homeView === 'office' ? 'list' : 'office';
+  try { localStorage.setItem(VIEW_KEY, homeView); } catch { /* le choix vaudra pour cette page */ }
+  drawHome();
+  $('#view').focus();
+}
+
+let selected = null, lastCheck = 0; // projet dont la fiche est ouverte, dernière vérification vue
+const office = createOffice(select);
+const detail = el('aside', { hidden: true });
+office.root.append(detail);
+office.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) select(null); });
+function select(id) {
+  const before = selected;
+  selected = id;
+  drawHome();
+  if (id) $('.close', detail).focus({ preventScroll: true });
+  else if (before) office.focus(before);
+}
+function deskOf(p) {
+  const s = state(p);
+  const key = s.key === 'running' && p.history[0]?.status !== 'running' ? 'waiting' : s.key === 'ok' && notes(p).length ? 'warn' : s.key;
+  return { id: p.id, name: p.name, state: key, label: { ok: '', warn: 'Avertissement', running: 'Déploiement' }[key] ?? s.label };
+}
+// Fiche d'un projet, avec l'accès à ses trois onglets.
+function drawDetail() {
+  const p = projects.find((x) => x.id === selected);
+  if (!p) selected = null;
+  detail.hidden = !p;
+  if (!p) { delete drawn.detail; return; }
+  const { checkedAt, ...key } = p;
+  once('detail', key, () => {
+    const s = state(p), focused = detail.contains(document.activeElement);
+    const close = round('Fermer', 'x', () => select(null));
+    close.classList.add('close');
+    const actions = p.busy ? [] : { failed: [deployButton(p, 'primary', 'Relancer'), markButton(p)], unreachable: [checkButton(p)],
+      paused: [button('primary', 'Reprendre', () => attempt(() => api('PUT', `/${p.id}`, { enabled: true })))] }[s.key] ?? [deployButton(p, 'secondary', 'Redéployer')];
+    detail.className = `office-detail nz-panel ${office.side(p.id)}`;
+    detail.ariaLabel = p.name;
+    detail.replaceChildren(
+      el('div', { className: 'top' }, el('div', { className: 'grow' }, el('h2', { textContent: p.name }), badge(s.label, s.tone)), close),
+      el('div', {}, el('div', { textContent: projectMessage(p) }), projectTime(p, s)),
+      projectNotes(p) || '', s.tone === 'error' ? troubleLog(p, s) : '',
+      actions.length ? el('div', { className: 'actions' }, actions) : '',
+      el('nav', { className: 'links', ariaLabel: `Pages de ${p.name}` }, Object.entries(TABS).map(([tab, label]) => linkButton('ghost', label, `#/projet/${p.id}/${tab}`))));
+    if (focused) close.focus({ preventScroll: true });
+  });
+}
+
 function drawHome() {
-  const key = projects.map(({ checkedAt, ...p }) => p);
-  once('home', [key, updateAvailable, paused, nightUntil, new Date(now()).toDateString()], () => {
+  const key = projects.map(({ checkedAt, ...p }) => p), inOffice = homeView === 'office' && projects.length > 0;
+  once('home', [inOffice, key, updateAvailable, paused, nightUntil, new Date(now()).toDateString()], () => {
     const list = sorted(), hero = heroText(list), off = stopped();
     const inTrouble = (p) => RANK[state(p).key] === 0;
     const rows = list.filter((p) => !inTrouble(p));
     const add = el('a', { className: `nz-button ${list.length ? 'nz-button-ghost' : 'nz-button-primary'}`, href: '#/ajouter' }, icon('plus', 'nz-icon-sm'), 'Ajouter un projet');
-    mountPage({ narrow: true, controls: list.length > 0 && round(off ? 'Reprendre la surveillance' : 'Arrêter la surveillance', off ? 'play' : 'pause', () => setPaused(!off)) },
-      heroSection(hero, hero.check ? button('secondary', 'Vérifier maintenant', checkAll) : hero.resume ? button('primary', 'Reprendre', () => setPaused(false)) : list.length ? null : add),
+    const action = hero.check ? button('secondary', 'Vérifier maintenant', checkAll) : hero.resume ? button('primary', 'Reprendre', () => setPaused(false)) : null;
+    const view = round(inOffice ? 'Afficher la liste' : "Afficher l'open space", inOffice ? 'text-align-start' : 'building-2', switchView);
+    view.id = 'view';
+    const controls = list.length > 0 && [view, round(off ? 'Reprendre la surveillance' : 'Arrêter la surveillance', off ? 'play' : 'pause', () => setPaused(!off))];
+    if (inOffice) {
+      const focused = document.activeElement;
+      mountPage({ cls: 'office-page', controls }, heroSection({ ...hero, owl: null }, el('div', { className: 'actions' }, add, action)), office.root);
+      if (office.root.contains(focused)) focused.focus({ preventScroll: true }); // la vue est déplacée, pas recréée
+      return;
+    }
+    mountPage({ narrow: true, controls },
+      heroSection(hero, action ?? (list.length ? null : add)),
       list.length > 0 && el('section', { className: 'nz-workspace-stack', ariaLabel: 'Projets' },
         el('div', { className: 'section-title' }, el('h2', { textContent: 'Projets' }), el('span', { className: 'nz-count', textContent: list.length }), add),
         list.filter(inTrouble).map(troubleCard),
         rows.length > 0 && el('div', { className: 'nz-panel projects' }, el('ul', { className: 'nz-row-list' }, rows.map(projectRow)))));
   });
+  if (!inOffice) return;
+  drawDetail();
+  const checked = Math.max(...projects.map((p) => p.checkedAt ?? 0));
+  if (lastCheck && checked > lastCheck) office.tour();
+  lastCheck = checked;
+  office.update(projects.map(deskOf), { night: !!nightUntil, asleep: stopped() || projects.every((p) => !p.enabled), selected });
 }
 
 const TABS = { journal: 'Journal', variables: 'Variables', reglages: 'Réglages' };
@@ -636,6 +714,7 @@ async function refresh() {
 }
 window.addEventListener('hashchange', () => {
   route = readRoute();
+  selected = null;
   drawn = {};
   toast('');
   page.scrollTo(0, 0);
