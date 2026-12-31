@@ -9,27 +9,19 @@ function el(tag, props = {}, ...children) {
   n.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return n;
 }
-// Dessins Lucide, constants : aucune donnée n'y est insérée.
-const ICONS = {
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
-  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
-  settings: '<path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"/>',
-  chevron: '<path d="m9 18 6-6-6-6"/>',
-  plus: '<path d="M5 12h14M12 5v14"/>',
-  back: '<path d="m12 19-7-7 7-7M19 12H5"/>',
-  pause: '<path d="M9 5v14M15 5v14"/>',
-  play: '<path d="M7 4v16l13-8Z"/>',
-};
-function icon(name) {
+// Icônes du design system, sauf mention contraire en 20 px.
+function icon(name, cls = '') {
   const t = document.createElement('template');
-  t.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  t.innerHTML = `<svg class="nz-icon ${cls}" aria-hidden="true"><use href="/nicolabz/icons.svg#${name}"></use></svg>`;
   return t.content.firstChild;
 }
-function circle(label, name, onclick, extra = '') {
-  const b = el('button', { type: 'button', className: `circle ${extra}`, title: label, onclick }, icon(name));
+function round(label, name, onclick, tag = 'button') {
+  const b = el(tag, { className: 'nz-round-button nz-round-button-soft', title: label, ...(tag === 'a' ? { href: onclick } : { type: 'button', onclick }) }, icon(name));
   b.setAttribute('aria-label', label);
   return b;
 }
+const button = (kind, textContent, onclick, props = {}) => el('button', { type: 'button', className: `nz-button nz-button-${kind}`, textContent, onclick, ...props });
+const linkButton = (kind, textContent, href, props = {}) => el('a', { className: `nz-button nz-button-${kind}`, textContent, href, ...props });
 
 /* --- Serveur --- */
 async function call(method, url, data, signal) {
@@ -45,10 +37,29 @@ async function call(method, url, data, signal) {
 }
 const api = (method, url = '', data) => call(method, '/api/projects' + url, data);
 
-const toast = (text) => { $('#toast').textContent = text; };
+// Un même message n'est pas remontré tant qu'il n'a pas été effacé, même si l'utilisateur l'a fermé.
+let shown = '', dismiss = null;
+function toast(text, variant = 'error') {
+  if (text === shown) return;
+  dismiss?.(true);
+  shown = text;
+  dismiss = text ? window.nicolabzComponents.showToast($('#toasts'), text, { variant, dismissLabel: 'Fermer', duration: variant === 'success' ? 4000 : 0 }) : null;
+}
 async function attempt(fn) {
   toast('');
   try { await fn(); await refresh(); } catch (e) { toast(e.message); }
+}
+
+// Demande confirmation avant une action qui supprime. Renvoie vrai si elle est acceptée.
+function confirmRemoval(title, text, label) {
+  return new Promise((resolve) => {
+    const close = (value) => () => dialog.close(value);
+    const dialog = el('dialog', { className: 'nz-dialog nz-dialog-small', ariaLabel: title, onclose: () => { dialog.remove(); resolve(dialog.returnValue === 'yes'); } },
+      el('h2', { textContent: title }), el('p', { textContent: text }),
+      el('div', { className: 'nz-dialog-actions' }, button('secondary', 'Annuler', close('')), button('danger', label, close('yes'))));
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
 
 /* --- Dates et durées --- */
@@ -92,17 +103,17 @@ let projects = [], nextCheckAt = null, updateAvailable = false, paused = false, 
 
 function state(p) {
   const last = p.history[0];
-  if (last?.status === 'running') return { key: 'running', label: 'Déploiement en cours', short: 'En cours', cls: 'warning' };
-  if (p.busy) return { key: 'running', label: 'En attente', short: 'En attente', cls: 'warning' };
-  if (p.checkError) return { key: 'unreachable', label: 'Inaccessible', short: 'Inaccessible', cls: 'error' };
-  if (p.remoteSha && p.remoteSha !== p.deployedSha && p.remoteSha === p.attemptedSha) {
-    const label = last?.status === 'interrupted' ? 'Interrompu' : 'Échec';
-    return { key: 'failed', label, short: label, cls: 'error' };
-  }
-  if (!p.enabled) return { key: 'paused', label: 'En pause', short: 'En pause', cls: 'secondary' };
-  if (p.deployedSha && p.deployedSha === p.remoteSha) return { key: 'ok', label: 'À jour', short: 'À jour', cls: 'success' };
-  return { key: 'running', label: 'Vérification', short: 'Vérification', cls: 'warning' };
+  if (last?.status === 'running') return { key: 'running', label: 'En cours', tone: 'info' };
+  if (p.busy) return { key: 'running', label: 'En attente', tone: 'info' };
+  if (p.checkError) return { key: 'unreachable', label: 'Inaccessible', tone: 'error' };
+  if (p.remoteSha && p.remoteSha !== p.deployedSha && p.remoteSha === p.attemptedSha)
+    return { key: 'failed', label: last?.status === 'interrupted' ? 'Interrompu' : 'Échec', tone: 'error' };
+  if (!p.enabled) return { key: 'paused', label: 'En pause', tone: '' };
+  if (p.deployedSha && p.deployedSha === p.remoteSha) return { key: 'ok', label: 'À jour', tone: 'success' };
+  return { key: 'running', label: 'Vérification', tone: 'info' };
 }
+const badge = (text, tone, cls = '') => el('span', { className: `nz-badge ${tone && `nz-badge-${tone}`} ${cls}`, textContent: text });
+const LEVEL = { ok: 'positive', failed: 'negative', unreachable: 'negative' }; // couleur du point, toujours doublée d'un texte
 const RANK = { failed: 0, unreachable: 0, running: 1, ok: 2, paused: 3 };
 const sorted = () => [...projects].sort((a, b) =>
   RANK[state(a).key] - RANK[state(b).key] || (b.history[0]?.startedAt ?? 0) - (a.history[0]?.startedAt ?? 0));
@@ -112,9 +123,11 @@ function notes(p) {
   const changes = p.history[0]?.localChanges ?? [];
   const rights = changes.filter((f) => f.endsWith(' (droits seulement)')).map((f) => f.replace(' (droits seulement)', ''));
   const content = changes.filter((f) => !f.endsWith(' (droits seulement)'));
-  if (content.length) out.push(content.length > 1 ? `${content.join(', ')} sont modifiés sur le serveur` : `${content[0]} est modifié sur le serveur`);
-  if (rights.length) out.push(`Les droits de ${rights.join(', ')} ont changé sur le serveur`);
-  if (p.envMissing) out.push('Pas encore de fichier .env');
+  // La ligne reste courte : la liste complète est dans l'infobulle et dans le journal.
+  const files = (list, one, many) => list.length && out.push({ text: list.length > 1 ? `${list.length} ${many}` : `${list[0]} ${one}`, title: list.join(', ') });
+  files(content, 'modifié sur le serveur', 'fichiers modifiés sur le serveur');
+  files(rights, ': droits changés sur le serveur', 'fichiers aux droits changés sur le serveur');
+  if (p.envMissing) out.push({ text: 'Pas encore de fichier .env', title: '' });
   return out;
 }
 
@@ -156,15 +169,23 @@ function once(name, key, draw) {
   draw();
 }
 
-const themeButton = (extra) => {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  return circle(dark ? 'Passer en mode clair' : 'Passer en mode sombre', dark ? 'sun' : 'moon', (e) => {
-    window.toggleTheme();
-    const next = themeButton(extra);
-    e.currentTarget.replaceWith(next);
-    next.focus();
-  }, extra);
-};
+// Créé une seule fois : theme.js du design system suit ce bouton et l'actualise.
+const themeButton = el('button', { type: 'button', className: 'nz-round-button nz-round-button-soft', data: { themeLightLabel: 'Passer en mode clair', themeDarkLabel: 'Passer en mode sombre' } });
+for (const [name, key] of [['moon', 'themeMoon'], ['sun', 'themeSun']]) { const i = icon(name); i.dataset[key] = ''; themeButton.append(i); }
+window.nicolabzTheme.initializeToggle(themeButton);
+
+// Page encadrée du design system : marque à gauche, commandes en haut à droite, contenu centré.
+function mountPage({ narrow = false, controls = [] }, ...content) {
+  const settings = round('Réglages', 'sliders-horizontal', '#/reglages', 'a');
+  if (route.view === 'settings') settings.setAttribute('aria-current', 'page');
+  mount(el('a', { className: 'brand', href: '#/', textContent: 'Vigie' }),
+    el('div', { className: 'nz-workspace-controls' }, controls, themeButton,
+      updateAvailable && route.view === 'home' ? el('a', { className: 'nz-button nz-button-primary', href: '#/reglages' }, icon('download'), 'Mettre à jour') : settings),
+    el('main', { className: `nz-workspace-page-content ${narrow ? 'nz-workspace-page-narrow' : ''}` }, content));
+}
+const pageTitle = (title, ...actions) => el('header', { className: 'nz-workspace-heading page-title' },
+  round('Retour aux projets', 'arrow-left', '#/', 'a'), el('div', { className: 'grow' }, title), actions);
+
 const go = (hash) => { location.hash = hash; };
 
 const stopped = () => paused || !!nightUntil;
@@ -189,75 +210,76 @@ function heroText(list) {
   if (running.length) return { owl: 'run', title: 'Vérification en cours', text: ['Vigie interroge GitHub.'] };
   if (list.every((p) => !p.enabled)) return { owl: 'pause', title: 'Tout est en pause', text: ['Aucune vérification automatique.'] };
   const count = live('next', '');
-  count.classList.add('strong');
-  return { owl: 'veille', title: 'Tout est à jour', text: ['Prochaine vérification dans ', count], check: true };
+  return { owl: 'veille', title: 'Tout est à jour', text: ['Prochaine vérification dans ', el('strong', {}, count)], check: true };
 }
 const checkAll = () => attempt(() => Promise.all(projects.filter((p) => p.enabled).map((p) => api('POST', `/${p.id}/check`))));
 const setPaused = (value) => attempt(() => call('PUT', '/api/settings', { paused: value }));
 
-function projectState(p, s) {
+function projectTime(p, s) {
   const last = p.history[0];
-  const time = !last ? null : last.status === 'running' ? live('since', last.startedAt)
-    : s.key === 'failed' ? live('ago', last.endedAt ?? last.startedAt) : when(last.startedAt);
-  return el('div', { className: `state ${s.cls}` },
-    el('span', { className: 'long', textContent: s.label }), el('span', { className: 'short', textContent: s.short }),
-    time && el('small', {}, time));
+  return el('span', { className: 'nz-row-meta' }, !last ? '' : last.status === 'running' ? live('since', last.startedAt)
+    : s.key === 'failed' ? live('ago', last.endedAt ?? last.startedAt) : when(last.startedAt));
+}
+const projectNotes = (p) => {
+  const list = notes(p).map(({ text, title }) => { const b = badge(text, 'warning', 'note'); b.title = title; return b; });
+  return list.length > 0 && el('span', { className: 'notes' }, list);
+};
+const projectMessage = (p) => p.history[0]?.message || `Branche ${p.branch}`;
+
+// « À jour » reste discret, pour que l'œil aille d'abord aux projets qui bougent.
+function projectRow(p) {
+  const s = state(p);
+  const row = el('a', { className: 'nz-button nz-list-row nz-list-row-detail', href: `#/projet/${p.id}/journal` },
+    el('span', { className: 'nz-dot', data: { level: LEVEL[s.key] ?? 'neutral' } }),
+    el('span', { className: 'nz-row-copy' }, el('span', { className: 'name', textContent: p.name }),
+      el('small', { textContent: projectMessage(p), title: projectMessage(p) }), projectNotes(p)),
+    s.key === 'ok' ? el('span', { className: 'state', textContent: s.label }) : badge(s.label, s.tone, 'state'),
+    projectTime(p, s), icon('chevron-right', 'nz-icon-sm'));
+  return el('li', {}, row);
 }
 
-function projectRow(p) {
+function troubleCard(p) {
   const s = state(p), last = p.history[0], href = `#/projet/${p.id}/journal`;
-  const text = el('div', { className: 'grow' },
-    el(s.cls === 'error' ? 'h2' : 'div', { className: 'name' }, s.cls === 'error' ? el('a', { href, textContent: p.name }) : p.name),
-    el('div', { className: 'message', textContent: last?.message || `Branche ${p.branch}` }),
-    notes(p).map((n) => el('div', { className: 'note', textContent: n })));
-  if (s.cls !== 'error') return el('a', { className: 'row', href }, text, projectState(p, s), icon('chevron'));
-
-  const log = el('pre', { className: 'log', textContent: p.checkError ?? '' });
+  const log = el('pre', { className: 'nz-log', textContent: p.checkError ?? '' });
   if (s.key === 'failed') {
     log.hidden = true;
     getLog(p, last).then((t) => { log.textContent = excerpt(t); log.hidden = !log.textContent; }, () => {});
   }
-  return el('article', { className: 'trouble' },
-    el('div', { className: 'top' }, text, projectState(p, s)),
+  return el('article', { className: 'nz-panel trouble' },
+    el('div', { className: 'top' },
+      el('div', { className: 'grow' }, el('h2', {}, el('a', { href, textContent: p.name })), el('div', { className: 'secondary', textContent: projectMessage(p) })),
+      badge(s.label, s.tone), projectTime(p, s)),
+    projectNotes(p),
     log,
     el('div', { className: 'actions' }, s.key === 'failed' ? [
-      el('button', { className: 'pill primary', textContent: 'Relancer', onclick: () => attempt(() => api('POST', `/${p.id}/deploy`)) }),
-      el('a', { className: 'pill', href, textContent: 'Voir le journal' }),
-      el('button', { className: 'pill quiet', textContent: 'Déployé à la main', onclick: () => attempt(() => api('POST', `/${p.id}/mark`)) }),
+      button('primary', 'Relancer', () => attempt(() => api('POST', `/${p.id}/deploy`))),
+      linkButton('secondary', 'Voir le journal', href),
+      button('ghost', 'Déployé à la main', () => attempt(() => api('POST', `/${p.id}/mark`))),
     ] : [
-      el('button', { className: 'pill primary', textContent: 'Vérifier', onclick: () => attempt(() => api('POST', `/${p.id}/check`)) }),
-      el('a', { className: 'pill', href: `#/projet/${p.id}/reglages`, textContent: 'Voir les réglages' }),
+      button('primary', 'Vérifier', () => attempt(() => api('POST', `/${p.id}/check`))),
+      linkButton('secondary', 'Voir les réglages', `#/projet/${p.id}/reglages`),
     ]));
+}
+
+function heroSection({ owl, title, text }, action) {
+  return el('section', { className: 'hero' }, el('img', { src: `/owl-${owl}.svg`, alt: '' }),
+    el('div', {}, el('h1', { textContent: title }), el('p', {}, text)), action);
 }
 
 function drawHome() {
   const key = projects.map(({ checkedAt, ...p }) => p);
   once('home', [key, updateAvailable, paused, nightUntil, new Date(now()).toDateString()], () => {
-    const list = sorted(), hero = heroText(list);
-    const settings = updateAvailable
-      ? el('a', { className: 'pill with-icon news', href: '#/reglages' }, icon('settings'), 'Nouvelle version')
-      : circle('Réglages', 'settings', () => go('#/reglages'));
-    mount(
-      el('header', { className: 'header' }, el('div', { className: 'brand', textContent: 'Vigie' }),
-        el('div', { className: 'header-actions' }, themeButton('wide-only'), circle('Ajouter un projet', 'plus', () => go('#/ajouter'), 'phone-only'),
-          list.length > 0 && circle(stopped() ? 'Reprendre la surveillance' : 'Arrêter la surveillance', stopped() ? 'play' : 'pause', () => setPaused(!stopped())), settings)),
-      el('main', { className: 'home' },
-        el('section', { className: `hero ${hero.resume ? 'away' : ''}` },
-          el('img', { src: `/owl-${hero.owl}.svg`, alt: '' }),
-          el('div', {}, el('h1', { textContent: hero.title }), el('p', {}, hero.text)),
-          hero.check && el('button', { className: 'pill', textContent: 'Vérifier maintenant', onclick: checkAll }),
-          hero.resume && el('button', { className: 'pill', textContent: 'Reprendre', onclick: () => setPaused(false) })),
-        el('section', { className: 'list', ariaLabel: 'Projets' },
-          list.map(projectRow),
-          el('a', { className: 'pill quiet with-icon add', href: '#/ajouter' }, icon('plus'), 'Ajouter un projet'),
-          list.length > 0 && !stopped() && el('button', { className: 'pill check-phone', textContent: 'Vérifier maintenant', onclick: checkAll }))));
+    const list = sorted(), hero = heroText(list), off = stopped();
+    const inTrouble = (p) => RANK[state(p).key] === 0;
+    const rows = list.filter((p) => !inTrouble(p));
+    const add = el('a', { className: `nz-button ${list.length ? 'nz-button-ghost' : 'nz-button-primary'}`, href: '#/ajouter' }, icon('plus', 'nz-icon-sm'), 'Ajouter un projet');
+    mountPage({ narrow: true, controls: list.length > 0 && round(off ? 'Reprendre la surveillance' : 'Arrêter la surveillance', off ? 'play' : 'pause', () => setPaused(!off)) },
+      heroSection(hero, hero.check ? button('secondary', 'Vérifier maintenant', checkAll) : hero.resume ? button('primary', 'Reprendre', () => setPaused(false)) : list.length ? null : add),
+      list.length > 0 && el('section', { className: 'nz-workspace-stack', ariaLabel: 'Projets' },
+        el('div', { className: 'section-title' }, el('h2', { textContent: 'Projets' }), el('span', { className: 'nz-count', textContent: list.length }), add),
+        list.filter(inTrouble).map(troubleCard),
+        rows.length > 0 && el('div', { className: 'nz-panel projects' }, el('ul', { className: 'nz-row-list' }, rows.map(projectRow)))));
   });
-}
-
-function subHeader(middle, ...right) {
-  return el('header', { className: 'header sub' },
-    el('a', { className: 'back', href: '#/' }, el('span', { className: 'circle' }, icon('back')), 'Projets'),
-    middle, el('div', { className: 'header-actions' }, right));
 }
 
 const TABS = { journal: 'Journal', variables: 'Variables', reglages: 'Réglages' };
@@ -266,29 +288,33 @@ function drawProject() {
   if (!p) return go('#/');
   const s = state(p);
   once('project', [route.id, route.tab], () => {
-    const nav = el('nav', { className: 'tabs', ariaLabel: p.name }, Object.entries(TABS).map(([tab, label]) => {
-      const a = el('a', { href: `#/projet/${p.id}/${tab}`, textContent: label });
-      if (tab === route.tab) a.setAttribute('aria-current', 'page');
-      return a;
+    const focused = document.activeElement?.getAttribute('role') === 'tab';
+    const tabs = el('nav', { className: 'nz-tab-list', role: 'tablist', ariaLabel: p.name, onkeydown: (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], names = Object.keys(TABS);
+      if (step) go(`#/projet/${p.id}/${names[(names.indexOf(route.tab) + step + names.length) % names.length]}`);
+    } }, Object.entries(TABS).map(([tab, label]) => {
+      const selected = tab === route.tab;
+      return el('a', { className: 'nz-tab', id: `tab-${tab}`, role: 'tab', ariaSelected: String(selected), tabIndex: selected ? 0 : -1, href: `#/projet/${p.id}/${tab}`, textContent: label });
     }));
-    mount(subHeader(nav, el('span', { id: 'project-actions', className: 'header-actions' })),
-      el('main', { className: 'content' }, el('div', { className: 'title', id: 'title' }), el('div', { id: 'tab' })));
-    if (route.tab === 'reglages') $('#tab').append(projectSettings(p));
+    const panel = el('div', { id: 'tab', className: 'tab', role: 'tabpanel' });
+    panel.setAttribute('aria-labelledby', `tab-${route.tab}`);
+    mountPage({}, el('div', { id: 'title' }), tabs, panel);
+    if (focused) $(`#tab-${route.tab}`).focus();
+    if (route.tab === 'reglages') panel.append(projectSettings(p));
     if (route.tab === 'variables') openEnv(p);
   });
   once('project-head', [p.name, p.branch, p.deployedSha, p.remoteSha, p.enabled, p.busy, s], () => {
-    $('#title').replaceChildren(el('h1', { textContent: p.name }), el('b', { className: s.cls, textContent: s.label }),
-      el('span', { className: 'secondary', textContent: `${p.branch}, version ${short(p.deployedSha)}` }));
-    $('#project-actions').replaceChildren(
-      circle(p.enabled ? 'Mettre en pause' : 'Reprendre', p.enabled ? 'pause' : 'play', () => attempt(() => api('PUT', `/${p.id}`, { enabled: !p.enabled }))),
-      el('button', { className: 'pill', disabled: p.busy, textContent: s.key === 'failed' ? 'Relancer' : p.deployedSha ? 'Redéployer' : 'Déployer', onclick: () => attempt(async () => { route.deploy = null; await api('POST', `/${p.id}/deploy`); }) }));
-    $('#project-actions').firstChild.disabled = p.busy;
+    const deploy = button('primary', s.key === 'failed' ? 'Relancer' : p.deployedSha ? 'Redéployer' : 'Déployer', () => attempt(async () => { route.deploy = null; await api('POST', `/${p.id}/deploy`); }), { disabled: p.busy });
+    const pause = round(p.enabled ? 'Mettre en pause' : 'Reprendre', p.enabled ? 'pause' : 'play', () => attempt(() => api('PUT', `/${p.id}`, { enabled: !p.enabled })));
+    pause.disabled = p.busy;
+    $('#title').replaceChildren(pageTitle([el('h1', { textContent: p.name }), badge(s.label, s.tone),
+      el('p', { className: 'secondary', textContent: `${p.branch}, version ${short(p.deployedSha)}` })], pause, deploy));
   });
   if (route.tab === 'journal') return drawJournal(p);
 }
 
 function historyLine(d) {
-  if (d.status === 'running') return ['warning', 'En cours'];
+  if (d.status === 'running') return ['', 'En cours'];
   if (d.status === 'success') return ['success', `Réussi, ${short(d.sha)}`];
   if (d.status === 'manual') return ['secondary', `Fait à la main, ${short(d.sha)}`];
   if (d.status === 'interrupted') return ['error', `Interrompu, ${short(d.sha)}`];
@@ -302,82 +328,99 @@ async function drawJournal(p) {
   const log = await getLog(p, d);
   if (route.id !== p.id || route.tab !== 'journal') return; // la page a changé entre-temps
   once('journal', [p.history, d, log], () => {
-    const old = $('.steps .log');
+    const old = $('.nz-thread .nz-log');
     const follow = !old || drawn.shown !== d.id || old.scrollHeight - old.scrollTop - old.clientHeight < 40;
     const top = old?.scrollTop ?? 0;
     drawn.shown = d.id;
     $('#tab').replaceChildren(el('div', { className: 'columns' },
-      el('section', { className: 'journal', ariaLabel: 'Journal du déploiement' },
+      el('section', { className: 'nz-panel', ariaLabel: 'Journal du déploiement' },
         el('div', { className: 'top' }, el('h2', { textContent: upper(when(d.startedAt)) }),
-          el('button', { className: 'pill quiet', textContent: 'Copier', onclick: async (e) => {
+          button('ghost', 'Copier', async (e) => {
             const b = e.currentTarget;
             try { await navigator.clipboard.writeText(log); b.textContent = 'Copié'; } catch { b.textContent = 'Copie impossible'; }
-          } })),
+          })),
         logSteps(d, log)),
       el('section', { className: 'history', ariaLabel: 'Déploiements précédents' }, el('h2', { textContent: 'Historique' }),
-        el('div', {}, p.history.map((h) => {
+        el('ul', { className: 'nz-nav-list' }, p.history.map((h) => {
           const [cls, text] = historyLine(h);
-          const b = el('button', { onclick: () => { route.deploy = h.id; attempt(() => {}); } }, el('b', { textContent: upper(when(h.startedAt)) }), el('span', { className: cls, textContent: text }));
+          const b = el('button', { onclick: () => { route.deploy = h.id; attempt(() => {}); } }, el('span', {}, upper(when(h.startedAt)), el('small', { className: cls, textContent: text })));
           if (h === d) b.setAttribute('aria-current', 'true');
-          return b;
+          return el('li', {}, b);
         })))));
-    const box = $('.steps .log');
+    const box = $('.nz-thread .nz-log');
     if (box) box.scrollTop = follow ? box.scrollHeight : top;
   });
 }
 function logSteps(d, log) {
   const { before, command, raw, result } = parseLog(log);
-  const step = (title, cls, ...rest) => el('li', {}, el('b', { className: cls, textContent: title }), rest);
-  const text = (t) => el('div', { className: 'secondary', textContent: t });
+  const step = (title, cls, ...rest) => el('li', { className: 'nz-thread-step' }, el('h3', { className: cls, textContent: title }), rest);
+  const text = (t) => el('p', { className: 'secondary', textContent: t });
   const items = [];
   if (d.status === 'manual') items.push(step('Déploiement fait à la main', '', text('Aucune commande lancée par Vigie.')));
   else if (command === null) { if (raw) items.push(step('Récupération du code', '', text(raw))); }
   else {
     items.push(step('Code récupéré', '', text(d.message)));
     const warning = before.match(/^⚠ (.*)\n((?: {2}.*\n?)+)/m);
-    if (warning) items.push(step('Fichiers modifiés sur le serveur, conservés', 'warning', text(warning[2].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'))));
-    items.push(step('Commande exécutée', '', el('pre', { className: 'log', tabIndex: 0, textContent: command })));
+    if (warning) items.push(step('Fichiers du serveur conservés', '', el('div', { className: 'nz-alert nz-alert-warning' },
+      el('strong', { className: 'nz-alert-title', textContent: 'Modifiés sur le serveur' }), el('p', { className: 'nz-alert-description', textContent: warning[2].split('\n').map((l) => l.trim()).filter(Boolean).join(', ') }))));
+    items.push(step('Commande exécutée', '', el('pre', { className: 'nz-log', tabIndex: 0, textContent: command })));
   }
-  if (d.status === 'running') items.push(el('li', {}, el('b', { className: 'warning', textContent: 'En cours' }), el('div', { className: 'secondary' }, live('since', d.startedAt))));
+  if (d.status === 'running') items.push(step('En cours', '', el('p', { className: 'secondary' }, live('since', d.startedAt))));
   else if (d.status === 'interrupted') items.push(step('Déploiement interrompu', 'error', text('Vigie a redémarré pendant ce déploiement.')));
   else if (result) items.push(step(result.ok ? 'Déploiement réussi' : 'Échec', result.ok ? 'success' : 'error', text(result.ok ? `en ${elapsed(d.startedAt, d.endedAt)}` : result.text)));
-  return el('ol', { className: 'steps' }, items);
+  return el('ol', { className: 'nz-thread' }, items);
 }
 
 /* --- Formulaires --- */
 function field(label, name, value, props = {}, hint) {
   const { area, ...rest } = props;
-  const input = el(area ? 'textarea' : 'input', { name, value: value ?? '', required: true, spellcheck: false, autocapitalize: 'off', autocomplete: 'off', ...rest });
-  return el('label', { className: 'field' }, label, input, hint && el('small', { textContent: hint }));
+  // defaultValue : « Annuler » y revient.
+  const input = el(area ? 'textarea' : 'input', { name, defaultValue: value ?? '', required: true, spellcheck: false, autocapitalize: 'off', autocomplete: 'off', ...rest });
+  return el('label', {}, el('span', { className: 'nz-field-label', textContent: label }), input, hint && el('small', { className: 'nz-setting-hint', textContent: hint }));
 }
 const number = (label, name, value, min, max, hint) => field(label, name, value, { type: 'number', min, max }, hint);
 
+// Sans « create », la barre d'enregistrement n'apparaît qu'avec une modification.
 // onsave renvoie le texte à afficher, ou rien si la page change.
-function form(children, onsave, extra) {
+function form(children, onsave, create) {
   const status = el('p', { className: 'status' });
   status.setAttribute('role', 'status');
-  const save = el('button', { className: 'pill primary', textContent: 'Enregistrer' });
-  const show = (text, bad) => { status.textContent = text ?? ''; status.className = `status ${bad ? 'error' : 'secondary'}`; };
-  return el('form', { className: 'panel stack', oninput: () => show(''), onsubmit: async (e) => {
-    e.preventDefault();
-    save.disabled = true;
-    try { show(await onsave(Object.fromEntries(new FormData(e.target)))); } catch (err) { show(err.message, true); }
-    save.disabled = false;
-  } }, children, el('div', { className: 'between' }, save, extra), status);
+  const save = button('primary', create ?? 'Enregistrer', null, { type: 'submit' });
+  const show = (text, bad) => { status.textContent = text; status.className = `status ${bad ? 'error' : 'secondary'}`; };
+  const cancel = !create && button('ghost', 'Annuler', null, { type: 'reset' });
+  const bar = el('div', { className: create ? 'stack' : 'nz-save-bar', hidden: !create }, status, el('div', { className: 'nz-save-bar-actions' }, cancel, save));
+  return el('form', { className: 'form stack',
+    oninput: () => { show(create ? '' : 'Modifications non enregistrées'); bar.hidden = false; },
+    onreset: () => { bar.hidden = !create; },
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const fields = [...e.target.querySelectorAll('input, textarea')];
+      save.disabled = true;
+      save.ariaBusy = 'true';
+      try {
+        const done = await onsave(Object.fromEntries(new FormData(e.target)));
+        for (const f of fields) f.defaultValue = f.value;
+        bar.hidden = !create;
+        if (done) { toast(''); toast(done, 'success'); }
+      } catch (err) { show(err.message, true); }
+      save.disabled = false;
+      save.ariaBusy = null;
+    } }, el('div', { className: 'nz-panel nz-form-panel form stack' }, children), bar);
 }
 const pair = (...f) => el('div', { className: 'pair' }, f);
 
 function projectSettings(p) {
-  return form([
+  const remove = button('danger', 'Retirer', async () => {
+    if (!await confirmRemoval(`Retirer ${p.name} ?`, `Vigie ne surveillera plus ce projet. Le répertoire ${p.dir} reste en place.`, 'Retirer')) return;
+    try { await api('DELETE', `/${p.id}`); await refresh(); go('#/'); } catch (e) { toast(e.message); }
+  });
+  return el('div', { className: 'form stack' }, form([
     field('Dépôt', 'repo', p.repo),
     pair(field('Branche', 'branch', p.branch), number('Durée maximale (minutes)', 'timeoutMin', p.timeoutMin, 1, 720)),
     field('Répertoire sur le serveur', 'dir', p.dir),
     field('Commande', 'command', p.command, { area: true, rows: 4 }),
-  ], async (data) => { await api('PUT', `/${p.id}`, data); await refresh(); return 'Enregistré.'; },
-  el('button', { type: 'button', className: 'pill danger', textContent: 'Retirer de Vigie', onclick: async () => {
-    if (!confirm(`Ne plus surveiller ${p.name} ? Le répertoire ${p.dir} reste en place.`)) return;
-    try { await api('DELETE', `/${p.id}`); await refresh(); go('#/'); } catch (e) { toast(e.message); }
-  } }));
+  ], async (data) => { await api('PUT', `/${p.id}`, data); await refresh(); return 'Enregistré.'; }), el('section', { className: 'nz-setting-card', ariaLabel: 'Retirer le projet' }, el('div', { className: 'nz-setting-row' },
+    el('span', { className: 'nz-setting-label' }, 'Retirer de Vigie', el('small', { textContent: 'Le répertoire et ses conteneurs restent en place.' })), remove)));
 }
 
 async function drawAdd() {
@@ -385,14 +428,14 @@ async function drawAdd() {
   drawn.add = '1';
   const s = await call('GET', '/api/settings');
   if (route.view !== 'add') return;
-  mount(subHeader(null), el('main', { className: 'content' }, el('div', { className: 'title' }, el('h1', { textContent: 'Ajouter un projet' })),
+  mountPage({ narrow: true }, pageTitle(el('h1', { textContent: 'Ajouter un projet' })),
     form([
       field('Nom', 'name', '', { placeholder: 'Budget', autocapitalize: 'on' }),
       field('Dépôt', 'repo', '', { placeholder: 'git@github.com:moi/budget.git' }),
       pair(field('Branche', 'branch', s.branch), number('Durée maximale (minutes)', 'timeoutMin', s.timeoutMin, 1, 720)),
       field('Répertoire sur le serveur', 'dir', '', { placeholder: '/srv/budget' }, "Cloné s'il est vide, mis à jour s'il contient déjà ce dépôt."),
       field('Commande', 'command', '', { area: true, rows: 4, placeholder: 'docker compose up -d --build' }, "Lancée dans le répertoire. Elle doit se terminer d'elle-même."),
-    ], async (data) => { const p = await api('POST', '', data); await refresh(); go(`#/projet/${p.id}/journal`); })));
+    ], async (data) => { const p = await api('POST', '', data); await refresh(); go(`#/projet/${p.id}/journal`); }, 'Ajouter le projet'));
 }
 
 /* --- Variables --- */
@@ -437,9 +480,9 @@ async function openEnv(p) {
     const guard = (fn) => async () => { try { await fn(); } catch (e) { status.textContent = e.message; status.className = 'status error'; } };
 
     if (!env.exists && content === null) {
-      box.replaceChildren(el('section', { className: 'panel stack', ariaLabel: 'Variables' },
+      box.replaceChildren(el('section', { className: 'nz-panel form stack', ariaLabel: 'Variables' },
         el('div', {}, el('h2', { textContent: 'Fichier .env' }), el('div', { className: 'secondary', textContent: env.template ? `Ce projet n'en a pas encore. Son dépôt fournit un modèle, ${env.template}.` : "Ce projet n'en a pas, et son dépôt ne fournit pas de modèle." })),
-        el('div', { className: 'actions' }, el('button', { className: 'pill primary', textContent: env.template ? `Créer depuis ${env.template}` : 'Créer un .env', onclick: guard(async () => { await load(); mode = env.template ? 'shown' : 'text'; draw(); }) })), status));
+        el('div', { className: 'actions' }, button('primary', env.template ? `Créer depuis ${env.template}` : 'Créer un .env', guard(async () => { await load(); mode = env.template ? 'shown' : 'text'; draw(); }))), status));
       return;
     }
     const warnings = [
@@ -453,7 +496,7 @@ async function openEnv(p) {
       onfocus: content === null ? guard(() => reveal(n)) : null,
     });
     const keep = (next) => guard(async () => { await load(); if (drawn.envReady) content = collect(); mode = next; draw(); });
-    box.replaceChildren(el('form', { className: 'panel', ariaLabel: 'Variables', autocomplete: 'off', onsubmit: async (e) => {
+    box.replaceChildren(el('form', { className: `form ${mode === 'text' ? 'nz-panel nz-form-panel stack' : 'nz-setting-card'}`, ariaLabel: 'Variables', autocomplete: 'off', onsubmit: async (e) => {
       e.preventDefault();
       if (content === null) return;
       try {
@@ -463,15 +506,15 @@ async function openEnv(p) {
         draw('Enregistré. Clique sur « Redéployer » pour en tenir compte.');
       } catch (err) { status.textContent = err.message; status.className = 'status error'; }
     } },
-    el('div', { className: 'env-top' },
-      el('div', {}, el('h2', { textContent: 'Fichier .env' }), el('div', { className: 'secondary', textContent: 'Pris en compte au prochain déploiement.' })),
-      mode !== 'text' && el('button', { type: 'button', className: 'pill on-panel', textContent: mode === 'shown' ? 'Masquer les valeurs' : 'Afficher les valeurs', onclick: keep(mode === 'shown' ? 'masked' : 'shown') })),
+    el('div', { className: 'nz-setting-row' },
+      el('div', { className: 'nz-setting-label' }, el('h2', { textContent: 'Fichier .env' }), el('small', { textContent: 'Pris en compte au prochain déploiement.' })),
+      mode !== 'text' && el('button', { type: 'button', className: 'nz-button nz-button-secondary', onclick: keep(mode === 'shown' ? 'masked' : 'shown') }, icon(mode === 'shown' ? 'eye-off' : 'eye', 'nz-icon-sm'), mode === 'shown' ? 'Masquer' : 'Afficher')),
     mode === 'text'
       ? el('textarea', { rows: 16, value: content, spellcheck: false, autocomplete: 'off', ariaLabel: 'Contenu du .env' })
-      : el('div', { className: 'vars' }, known.map((v, n) => el('label', {}, el('span', { textContent: v.name }), input(v, n)))),
-    el('p', { className: 'env-note warning status', textContent: warnings }),
-    el('div', { className: 'actions' }, el('button', { className: 'pill primary', textContent: 'Enregistrer' }),
-      el('button', { type: 'button', className: 'pill quiet', textContent: mode === 'text' ? 'Revenir aux champs' : 'Modifier en texte', onclick: keep(mode === 'text' ? 'shown' : 'text') })),
+      : el('div', { className: 'vars' }, known.map((v, n) => el('label', { className: 'nz-setting-row' }, el('span', { textContent: v.name }), input(v, n)))),
+    warnings && el('p', { className: 'nz-alert nz-alert-warning status', textContent: warnings }),
+    el('div', { className: 'actions' }, button('primary', 'Enregistrer', null, { type: 'submit' }),
+      button('ghost', mode === 'text' ? 'Revenir aux champs' : 'Modifier en texte', keep(mode === 'text' ? 'shown' : 'text'))),
     status));
     drawn.envReady = content !== null;
   };
@@ -485,8 +528,8 @@ async function drawSettings() {
   let s = await call('GET', '/api/settings');
   if (route.view !== 'settings') return;
 
-  const version = el('section', { className: 'panel stack' });
-  const github = el('section', { className: 'panel stack' });
+  const version = el('section', { className: 'nz-panel stack' });
+  const github = el('section', { className: 'nz-panel stack' });
   const general = form([
     pair(number('Vérifier GitHub toutes les (secondes)', 'interval', s.interval, 10, 86400), number("Port de l'interface", 'port', s.port, 1024, 65535)),
     pair(field('Pause de nuit, début', 'nightFrom', s.nightFrom, { type: 'time', required: false }, `Heure du serveur : ${s.serverTime}. Laisse les deux vides pour surveiller en continu.`),
@@ -499,39 +542,38 @@ async function drawSettings() {
     if (s.port === before) return 'Enregistré.';
     moved = true;
     const url = `http://localhost:${s.port}`;
-    page.replaceChildren(el('main', { className: 'content' }, el('div', { className: 'title' }, el('h1', { textContent: `Vigie est passée sur le port ${s.port}` })),
-      el('section', { className: 'panel stack' }, el('p', { textContent: 'Avec un tunnel SSH, ferme-le puis rouvre-le ainsi :' }),
-        el('pre', { className: 'log', textContent: `ssh -L ${s.port}:localhost:${s.port} utilisateur@serveur` }), el('a', { className: 'link', href: url, textContent: `Ouvrir ${url}` }))));
+    mountPage({ narrow: true }, el('header', { className: 'nz-workspace-heading' }, el('h1', { textContent: `Vigie est passée sur le port ${s.port}` })),
+      el('section', { className: 'nz-panel stack' }, el('p', { textContent: 'Avec un tunnel SSH, ferme-le puis rouvre-le ainsi :' }),
+        el('pre', { className: 'nz-log', textContent: `ssh -L ${s.port}:localhost:${s.port} utilisateur@serveur` }), el('a', { className: 'link', href: url, textContent: `Ouvrir ${url}` })));
   });
 
   const drawGithub = (text, bad) => {
     const status = el('p', { className: `status ${bad ? 'error' : 'secondary'}`, textContent: text ?? '' });
     status.setAttribute('role', 'status');
-    const act = (label, cls, fn) => el('button', { className: `pill ${cls}`, textContent: label, onclick: async () => {
+    const act = (label, kind, fn) => button(kind, label, async () => {
       status.textContent = 'Un instant…'; status.className = 'status secondary';
       try { const [t, b] = await fn() ?? []; drawGithub(t, b); } catch (e) { drawGithub(e.message, true); }
-    } });
+    });
     github.replaceChildren(
       el('div', {}, el('h2', { textContent: 'Accès à GitHub' }), el('div', { className: 'secondary', textContent: s.publicKey
         ? 'Ajoute cette clé publique dans GitHub : Settings, SSH and GPG keys, New SSH key. Puis teste la connexion.'
         : "Vigie utilise la clé SSH de l'utilisateur du serveur. Si le test échoue, crée une clé réservée à Vigie." })),
-      s.publicKey ? el('pre', { className: 'log key', textContent: s.publicKey }) : '',
+      s.publicKey ? el('pre', { className: 'nz-log', textContent: s.publicKey }) : '',
       el('div', { className: 'actions' },
-        act('Tester la connexion', 'on-panel', async () => { const r = await call('POST', '/api/settings/test'); return [r.message, !r.ok]; }),
+        act('Tester la connexion', 'secondary', async () => { const r = await call('POST', '/api/settings/test'); return [r.message, !r.ok]; }),
         s.publicKey ? [
-          act('Copier la clé', 'on-panel', async () => { await navigator.clipboard.writeText(s.publicKey); return ['Clé copiée.']; }),
+          act('Copier la clé', 'secondary', async () => { await navigator.clipboard.writeText(s.publicKey); return ['Clé copiée.']; }),
           act('Supprimer la clé', 'danger', async () => {
-            if (!confirm("Supprimer la clé de Vigie ? Elle reprendra la clé SSH de l'utilisateur du serveur. Pense à retirer aussi la clé dans GitHub.")) return;
+            if (!await confirmRemoval('Supprimer la clé de Vigie ?', "Vigie reprendra la clé SSH de l'utilisateur du serveur. Pense à retirer aussi la clé dans GitHub.", 'Supprimer')) return [''];
             s = await call('DELETE', '/api/settings/key');
           }),
-        ] : act('Créer une clé', 'on-panel', async () => { s = await call('POST', '/api/settings/key'); })),
+        ] : act('Créer une clé', 'secondary', async () => { s = await call('POST', '/api/settings/key'); })),
       status);
   };
   drawGithub();
   drawVersion(version);
 
-  mount(subHeader(null, themeButton('')), el('main', { className: 'content' },
-    el('div', { className: 'title' }, el('h1', { textContent: 'Réglages' })), el('div', { className: 'panels' }, version, general, github)));
+  mountPage({ narrow: true }, pageTitle(el('h1', { textContent: 'Réglages' })), el('div', { className: 'nz-workspace-stack' }, version, general, github));
 }
 
 async function drawVersion(box) {
@@ -542,14 +584,14 @@ async function drawVersion(box) {
   if (!v.supported) return box.replaceChildren(head('Mise à jour possible seulement sur une Vigie installée avec install.sh. Ici, utilise git pull.'));
   const status = el('p', { className: 'status error', textContent: v.error ?? '' });
   status.setAttribute('role', 'alert');
-  const button = el('button', { className: 'pill primary', textContent: 'Mettre à jour Vigie', onclick: async () => {
-    button.disabled = true;
-    button.textContent = 'Vérification de la nouvelle version…';
+  const install = button('primary', 'Mettre à jour Vigie', async () => {
+    install.disabled = true;
+    install.textContent = 'Vérification de la nouvelle version…';
     status.textContent = '';
     try {
       const { sha } = await call('POST', '/api/settings/update');
       moved = true; // arrête l'actualisation pendant le redémarrage
-      button.textContent = 'Redémarrage de Vigie…';
+      install.textContent = 'Redémarrage de Vigie…';
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 1000));
         const next = await call('GET', '/api/settings/update').catch(() => null);
@@ -557,12 +599,12 @@ async function drawVersion(box) {
       }
       throw new Error("Vigie n'a pas redémarré. Sur le serveur, reviens en arrière avec : bash /opt/vigie/previous/rollback.sh");
     } catch (e) { status.textContent = e.message; }
-    button.disabled = false;
-    button.textContent = 'Mettre à jour Vigie';
-  } });
+    install.disabled = false;
+    install.textContent = 'Mettre à jour Vigie';
+  });
   box.replaceChildren(
     head(v.sha ? `Version installée : ${short(v.sha)}. ${v.available ? `Nouvelle version sur ${v.branch} : ${short(v.latest)}.` : v.error ? '' : 'Elle est à jour.'}` : ''),
-    v.available ? el('div', { className: 'actions' }, button, v.changes && el('a', { className: 'pill on-panel', href: v.changes, target: '_blank', rel: 'noreferrer', textContent: 'Voir les changements' })) : '',
+    v.available ? el('div', { className: 'actions' }, install, v.changes && linkButton('secondary', 'Voir les changements', v.changes, { target: '_blank', rel: 'noreferrer' })) : '',
     status);
 }
 
@@ -574,7 +616,6 @@ function readRoute() {
 }
 function draw() {
   if (moved) return;
-  page.classList.toggle('is-home', route.view === 'home');
   const p = projects.find((x) => x.id === route.id);
   document.title = route.view === 'project' && p ? `${p.name}, Vigie` : route.view === 'home' && projects.length ? `${heroText(projects).title}, Vigie` : 'Vigie';
   $('#favicon').href = projects.length ? `/owl-${heroText(projects).owl}.svg` : '/vigie.svg';
@@ -597,7 +638,7 @@ window.addEventListener('hashchange', () => {
   route = readRoute();
   drawn = {};
   toast('');
-  scrollTo(0, 0);
+  page.scrollTo(0, 0);
   if (loaded) Promise.resolve(draw()).catch((e) => toast(e.message));
 });
 async function tick() {
@@ -615,13 +656,9 @@ function unreachable() {
   $('#favicon').href = '/owl-pause.svg';
   once('away', failures > 1, () => {
     delete drawn.home;
-    page.classList.add('is-home');
-    mount(el('header', { className: 'header' }, el('div', { className: 'brand', textContent: 'Vigie' })),
-      el('main', { className: 'home' }, el('section', { className: 'hero away' },
-        el('img', { src: '/owl-pause.svg', alt: '' }),
-        el('div', {}, el('h1', { textContent: 'Vigie est injoignable' }),
-          el('p', {}, 'Rouvre ton tunnel SSH vers le port ', el('span', { className: 'strong', textContent: location.port || '80' }), '.', el('br'), 'La reconnexion est automatique.')),
-        el('button', { className: 'pill', textContent: 'Réessayer', onclick: () => refresh().catch(() => {}) }))));
+    mountPage({ narrow: true }, heroSection({ owl: 'pause', title: 'Vigie est injoignable',
+      text: ['Rouvre ton tunnel SSH vers le port ', el('strong', { textContent: location.port || '80' }), '.', el('br'), 'La reconnexion est automatique.'] },
+    button('secondary', 'Réessayer', () => refresh().catch(() => {}))));
   });
 }
 navigator.serviceWorker?.register('/sw.js').catch(() => {}); // seulement pour l'écran « injoignable »

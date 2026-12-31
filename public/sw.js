@@ -1,7 +1,8 @@
 // Affiche offline.html quand le tunnel est fermé. Rien d'autre n'est gardé :
 // ni l'application, pour ne jamais ouvrir une vieille version, ni les données de l'API.
 const CACHE = 'vigie-offline';
-const FILES = ['/offline.html', '/offline.js', '/theme.js', '/style.css', '/owl-pause.svg', '/fonts/hanken-grotesk-latin-wght-normal.woff2'];
+const FILES = ['/offline.html', '/offline.js', '/style.css', '/owl-pause.svg',
+  ...['theme.js', 'theme.css', 'fonts.css', 'typography.css', 'components.css', 'tables.css', 'icons.css', 'workspace.css'].map((f) => `/nicolabz/${f}`), '/fonts/hanken-grotesk-latin-wght-normal.woff2'];
 const TIMEOUT = 8000; // un tunnel à moitié coupé peut laisser une requête sans réponse
 
 self.addEventListener('install', (e) => {

@@ -86,3 +86,15 @@ PORT=4500 bash /opt/vigie/install.sh
 ```
 
 La commande de déploiement reçoit `DEPLOY_SHA` et `DEPLOY_BRANCH`. Tests : `npm test`.
+
+## Interface
+
+L'interface utilise [nicolabz-design-system](https://github.com/Diuxx/nicolabz-design-system), thème Cortex. Ses fichiers sont copiés tels quels dans `public/nicolabz`, pour rester sans dépendance npm : ne les modifie pas ici. `public/style.css` contient seulement ce qui est propre à Vigie. Pour passer à une autre version, depuis ce dossier, avec un clone du design system à côté :
+
+```bash
+DS=../nicolabz-design-system/src
+cp $DS/styles/{theme,fonts,typography,components,tables,icons,workspace}.css $DS/{theme,components}.js $DS/icons/icons.svg public/nicolabz/
+cp $DS/fonts/*.woff2 public/fonts/
+```
+
+Note ensuite la version et le commit dans `public/nicolabz/VERSION`.
