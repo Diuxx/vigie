@@ -43,6 +43,27 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--color-focus); o
 .trouble { display: flex; flex-direction: column; gap: var(--space-3); }
 .trouble .top { display: flex; align-items: flex-start; gap: var(--space-3); }
 
+/* Accueil en open space. Couleurs fixes sur la scène, qui est la même en clair et en sombre. */
+.office-page { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; padding-inline: var(--space-6); }
+.office-page .hero { margin-bottom: var(--space-4); }
+.office-page .hero > .actions { flex: none; }
+.office { position: relative; flex: 1; overflow: hidden; border-radius: var(--radius-lg); background: #4c5a80; }
+.office > canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; cursor: pointer; }
+.office-tags { position: absolute; z-index: 0; inset: 0; pointer-events: none; }
+.office-tag { position: absolute; top: 0; left: 0; box-sizing: border-box; max-width: 220px; padding: 1px 9px; overflow: hidden; border: 0; border-radius: var(--radius-full); background: #0e1814e0; color: #e6efea; font: 600 13px/20px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.office-tag:is(.running, .waiting, .warn) { z-index: 1; background: #ebbd79; color: #2b1d06; }
+.office-tag:is(.failed, .unreachable) { z-index: 2; background: #a43e44; color: #fff; }
+.office-tag[aria-expanded="true"] { z-index: 3; box-shadow: 0 0 0 2px #fff; }
+.office-tag:focus-visible { z-index: 4; outline: 2px solid #fff; outline-offset: 2px; }
+.office-detail { position: absolute; z-index: 1; top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); box-sizing: border-box; width: 340px; max-height: calc(100% - 2 * var(--space-3)); overflow: auto; overflow-wrap: anywhere; }
+.office-detail.left { left: var(--space-3); }
+.office-detail.right { right: var(--space-3); }
+.office-detail .top { display: flex; align-items: flex-start; gap: var(--space-3); }
+.office-detail .grow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--control-field-height); }
+.office-detail .nz-row-meta { font-size: 13px; }
+.office-detail .links { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
+.office-detail .links .nz-button { padding-inline: var(--space-3); }
+
 /* Journaux : hauteur selon le contenu, contrairement au journal en direct du système */
 pre.nz-log { height: auto; max-height: 60vh; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -83,6 +104,9 @@ pre.nz-log { height: auto; max-height: 60vh; white-space: pre-wrap; overflow-wra
   .hero { flex-direction: column; gap: var(--space-3); margin-block: var(--space-2) var(--space-6); text-align: center; }
   .hero h1 { font-size: 26px; }
   .projects { padding-inline: 14px; }
+  .office-page { padding-inline: var(--space-3); }
+  .office-page .hero > .actions { justify-content: center; }
+  .office-detail { position: fixed; z-index: 8; inset: auto var(--space-3) var(--space-3) !important; width: auto; max-height: 70%; box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--color-backdrop) 40%, transparent); }
   .projects .state:not(.nz-badge) + .nz-row-meta, .projects .nz-list-row > .nz-icon { display: none; }
   .projects .nz-row-meta { min-width: 0; }
   .page-title { flex-wrap: wrap; }
